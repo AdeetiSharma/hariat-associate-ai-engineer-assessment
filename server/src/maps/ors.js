@@ -1,6 +1,6 @@
 import { assertMapsAdapter } from "./mapsAdapter.js";
 
-const ORS_BASE_URL = "https://api.openrouteservice.org";
+const ORS_API_ROOT = process.env.ORS_API_BASE_URL ?? "https://api.heigit.org";
 
 function requireApiKey() {
   if (!process.env.ORS_API_KEY) {
@@ -13,11 +13,17 @@ function requireApiKey() {
 export const orsMapsAdapter = {
   async geocodePlace(text) {
     const apiKey = requireApiKey();
-    const url = new URL(`${ORS_BASE_URL}/geocode/search`);
-    url.searchParams.set("api_key", apiKey);
+    const url = new URL(`${ORS_API_ROOT}/pelias/v1/search`);
     url.searchParams.set("text", text);
+    if (/canada|newfoundland|\bnl\b|st\.?\s*john'?s/i.test(text)) {
+      url.searchParams.set("boundary.country", "CAN");
+    }
 
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+    });
     if (!response.ok) {
       throw new Error(`ORS geocoding failed (${response.status})`);
     }
@@ -30,8 +36,8 @@ export const orsMapsAdapter = {
 
     const [longitude, latitude] = feature.geometry.coordinates;
     return {
-      source: "OpenRouteService",
-      name: feature.properties?.label ?? text,
+      source: "HeiGIT OpenRouteService",
+      name: feature.properties?.label ?? feature.properties?.name ?? text,
       latitude,
       longitude,
       providerPlaceId: feature.properties?.gid ?? null,
@@ -45,10 +51,13 @@ export const orsMapsAdapter = {
   async computeRoute({ coordinates, profile = "driving-car" }) {
     const apiKey = requireApiKey();
     const response = await fetch(
-      `${ORS_BASE_URL}/v2/directions/${encodeURIComponent(profile)}?api_key=${encodeURIComponent(apiKey)}`,
+      `${ORS_API_ROOT}/openrouteservice/v2/directions/${encodeURIComponent(profile)}/geojson`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ coordinates }),
       },
     );
@@ -64,7 +73,7 @@ export const orsMapsAdapter = {
     }
 
     return {
-      source: "OpenRouteService",
+      source: "HeiGIT OpenRouteService",
       distanceMeters: route.summary.distance,
       durationSeconds: route.summary.duration,
       geometry: route.geometry,
