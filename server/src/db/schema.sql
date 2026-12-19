@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS preferences (
 CREATE TABLE IF NOT EXISTS eval_events (
   id UUID PRIMARY KEY,
   trip_id UUID REFERENCES trips(id),
-  event_type TEXT NOT NOT NULL,
+  event_type TEXT NOT NULL,
   payload JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

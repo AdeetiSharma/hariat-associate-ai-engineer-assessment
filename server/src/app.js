@@ -1,5 +1,7 @@
 import cors from "cors";
 import express from "express";
+import "dotenv/config";
+import { pool } from "./db/pool.js";
 
 export const app = express();
 
@@ -8,4 +10,13 @@ app.use(express.json());
 
 app.get("/health", (_request, response) => {
   response.json({ status: "ok" });
+});
+
+app.get("/health/database", async (_request, response) => {
+  try {
+    await pool.query("SELECT 1");
+    response.json({ status: "ok", database: "connected" });
+  } catch {
+    response.status(503).json({ status: "error", database: "unreachable" });
+  }
 });
