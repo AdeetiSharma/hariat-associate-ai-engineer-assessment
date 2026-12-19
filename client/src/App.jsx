@@ -1,121 +1,93 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useState } from 'react'
+import { CircleMarker, MapContainer, TileLayer, useMap } from 'react-leaflet'
+import 'leaflet/dist/leaflet.css'
 import './App.css'
 
+const DEFAULT_CENTER = [47.5605, -52.7126]
+
+function RecenterMap({ center }) {
+  const map = useMap()
+
+  useEffect(() => {
+    map.setView(center, 13)
+  }, [center, map])
+
+  return null
+}
+
 function App() {
-  const [count, setCount] = useState(0)
+  const [locationStatus, setLocationStatus] = useState('idle')
+  const [position, setPosition] = useState(null)
+  const [statusMessage, setStatusMessage] = useState(
+    'Choose whether to share your location.',
+  )
+
+  const requestLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationStatus('unavailable')
+      setStatusMessage('Location services are unavailable in this browser.')
+      return
+    }
+
+    setLocationStatus('requesting')
+    setStatusMessage('Waiting for browser location permission...')
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setPosition([coords.latitude, coords.longitude])
+        setLocationStatus('granted')
+        setStatusMessage('Current location acquired.')
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) {
+          setLocationStatus('denied')
+          setStatusMessage('Location permission denied. The map is using a fallback view.')
+          return
+        }
+
+        setLocationStatus('unavailable')
+        setStatusMessage('Current location could not be acquired.')
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    )
+  }
+
+  const center = position ?? DEFAULT_CENTER
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
+    <main className="app-shell">
+      <header className="app-header">
         <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
+          <p className="eyebrow">Navigation workspace</p>
+          <h1>Hariat navigation</h1>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
+        <button type="button" onClick={requestLocation} disabled={locationStatus === 'requesting'}>
+          {locationStatus === 'granted' ? 'Refresh location' : 'Use current location'}
         </button>
+      </header>
+
+      <section className="location-panel" aria-live="polite">
+        <strong>{statusMessage}</strong>
+        {locationStatus === 'granted' && (
+          <span>Precise coordinates are used only in this browser session.</span>
+        )}
       </section>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+      <section className="map-panel" aria-label="Map">
+        <MapContainer center={center} zoom={13} scrollWheelZoom>
+          <TileLayer
+            attribution="© openrouteservice.org by HeiGIT | Map data © OpenStreetMap contributors"
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          <RecenterMap center={center} />
+          {position && (
+            <CircleMarker center={position} radius={8} pathOptions={{ color: '#2563eb', fillOpacity: 0.9 }}>
+            </CircleMarker>
+          )}
+        </MapContainer>
+        <div className="map-source">OpenStreetMap tiles · {position ? 'Browser location' : 'Fallback map'} · just now</div>
       </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 
