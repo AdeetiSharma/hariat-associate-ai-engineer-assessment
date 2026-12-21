@@ -67,15 +67,15 @@ export const orsMapsAdapter = {
     }
 
     const data = await response.json();
-    const route = data.routes?.[0];
-    if (!route?.summary) {
+    const route = data.features?.[0];
+    if (!route?.properties?.summary) {
       throw new Error("ORS routing returned no route");
     }
 
     return {
       source: "HeiGIT OpenRouteService",
-      distanceMeters: route.summary.distance,
-      durationSeconds: route.summary.duration,
+      distanceMeters: route.properties.summary.distance,
+      durationSeconds: route.properties.summary.duration,
       geometry: route.geometry,
     };
   },
