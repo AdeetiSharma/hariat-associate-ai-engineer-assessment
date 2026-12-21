@@ -1,12 +1,18 @@
 import { createMapsAdapter } from "../../maps/index.js";
 import { createComputeRouteTool } from "./computeRoute.js";
 import { createGeocodePlaceTool } from "./geocodePlace.js";
+import { createSearchNearbyPlacesTool } from "./searchNearbyPlaces.js";
 
-export const TOOL_ALLOW_LIST = new Set(["geocode_place", "compute_route"]);
+export const TOOL_ALLOW_LIST = new Set([
+  "geocode_place",
+  "search_nearby_places",
+  "compute_route",
+]);
 
 export function createToolRegistry({ mapsAdapter = createMapsAdapter() } = {}) {
   const tools = new Map([
     ["geocode_place", createGeocodePlaceTool(mapsAdapter)],
+    ["search_nearby_places", createSearchNearbyPlacesTool(mapsAdapter)],
     ["compute_route", createComputeRouteTool(mapsAdapter)],
   ]);
 

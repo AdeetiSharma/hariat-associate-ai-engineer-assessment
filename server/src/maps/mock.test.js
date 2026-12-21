@@ -11,8 +11,8 @@ describe("mock maps adapter", () => {
 
   it("returns a recorded fixture route for at least two coordinates", async () => {
     const coordinates = [
-      [47.5605, -52.7126],
-      [47.5705, -52.7226],
+      [-52.754352, 47.561377],
+      [-52.7126, 47.5605],
     ];
 
     const route = await mockMapsAdapter.computeRoute({ coordinates });

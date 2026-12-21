@@ -35,4 +35,16 @@ describe("AI tool registry", () => {
       registry.execute("geocode_place", { text: "" }),
     ).rejects.toThrow('Invalid arguments for "geocode_place"');
   });
+
+  it("executes simulated nearby-place search", async () => {
+    const result = await registry.execute("search_nearby_places", {
+      latitude: 47.5605,
+      longitude: -52.7126,
+      category: "gas",
+      radiusMeters: 5000,
+    });
+
+    expect(result.source).toContain("Simulated");
+    expect(result.places).toHaveLength(1);
+  });
 });

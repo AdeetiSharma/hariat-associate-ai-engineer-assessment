@@ -7,6 +7,18 @@ const SIMULATED_SOURCE = "Simulated";
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 const fixturesDirectory = resolve(moduleDirectory, "../../../evals/fixtures");
 
+function haversineMeters([longitudeA, latitudeA], [longitudeB, latitudeB]) {
+  const earthRadius = 6371000;
+  const latitudeDelta = ((latitudeB - latitudeA) * Math.PI) / 180;
+  const longitudeDelta = ((longitudeB - longitudeA) * Math.PI) / 180;
+  const a =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos((latitudeA * Math.PI) / 180) *
+      Math.cos((latitudeB * Math.PI) / 180) *
+      Math.sin(longitudeDelta / 2) ** 2;
+  return 2 * earthRadius * Math.asin(Math.sqrt(a));
+}
+
 function readFixture(name) {
   const fixture = readFileSync(resolve(fixturesDirectory, name), "utf8");
   return JSON.parse(fixture.replace(/^\uFEFF/, ""));
@@ -65,21 +77,33 @@ export const mockMapsAdapter = {
       throw new TypeError("A route requires at least two coordinates");
     }
 
-    const routeFixture = readFixture("avalon-simple-route.json");
-    const feature = routeFixture.features?.[0];
-    if (feature?.properties?.summary) {
-      return {
-        source: `${SIMULATED_SOURCE} (Avalon fixture replay)`,
-        distanceMeters: feature.properties.summary.distance,
-        durationSeconds: feature.properties.summary.duration,
-        geometry: feature.geometry,
-      };
+    const isAvalonFixture =
+      coordinates.length === 2 &&
+      haversineMeters(coordinates[0], [-52.754352, 47.561377]) < 100 &&
+      haversineMeters(coordinates[1], [-52.7126, 47.5605]) < 100;
+    if (isAvalonFixture) {
+      const routeFixture = readFixture("avalon-simple-route.json");
+      const feature = routeFixture.features?.[0];
+      if (feature?.properties?.summary) {
+        return {
+          source: `${SIMULATED_SOURCE} (Avalon fixture replay)`,
+          distanceMeters: feature.properties.summary.distance,
+          durationSeconds: feature.properties.summary.duration,
+          geometry: feature.geometry,
+        };
+      }
     }
 
+    let distanceMeters = 0;
+    for (let index = 1; index < coordinates.length; index += 1) {
+      distanceMeters += haversineMeters(coordinates[index - 1], coordinates[index]);
+    }
+    const durationSeconds = distanceMeters / 8.333333;
+
     return {
-      source: SIMULATED_SOURCE,
-      distanceMeters: 1000,
-      durationSeconds: 300,
+      source: `${SIMULATED_SOURCE} (deterministic straight-line estimate)`,
+      distanceMeters,
+      durationSeconds,
       geometry: {
         type: "LineString",
         coordinates,
