@@ -1,0 +1,123 @@
+import { z } from "zod";
+
+const toolCallSchema = z.object({
+  type: z.literal("tool_call"),
+  tool: z.string(),
+  arguments: z.record(z.string(), z.unknown()),
+});
+
+const questionSchema = z.object({
+  type: z.literal("question"),
+  question: z.string().trim().min(1),
+});
+
+const planSchema = z.object({
+  type: z.literal("plan"),
+  plan: z.unknown(),
+});
+
+const proposalSchema = z.union([toolCallSchema, questionSchema, planSchema]);
+
+export const MAX_ORCHESTRATOR_STEPS = 6;
+export const MAX_TOOL_RETRIES = 2;
+
+function extractJson(text) {
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  return JSON.parse(cleaned);
+}
+
+function isAmbiguousPlace(text) {
+  const normalized = text.trim().toLowerCase().replace(/[?.!]$/, "");
+  return /^(?:the |a )?(mall|gas station|coffee shop|pharmacy)$/.test(normalized);
+}
+
+function buildPrompt(text, transcript) {
+  return [
+    "You are a trip-planning assistant. Propose at most one next action.",
+    "Allowed tools:",
+    '- geocode_place: {"text":"specific place name"}',
+    '- compute_route: {"coordinates":[[longitude,latitude],[longitude,latitude]],"profile":"driving-car"}',
+    "Return only one JSON object:",
+    'tool call: {"type":"tool_call","tool":"geocode_place","arguments":{"text":"..."}}',
+    'clarification: {"type":"question","question":"..."}',
+    'finished plan: {"type":"plan","plan":{"summary":"...","steps":[]}}',
+    "Do not invent places or coordinates. If a place is ambiguous (for example 'the mall'), ask a clarification question instead of guessing.",
+    `User request: ${text}`,
+    transcript ? `Previous messages:\n${transcript}` : "",
+  ].filter(Boolean).join("\n");
+}
+
+export async function runTripOrchestrator({
+  text,
+  model,
+  registry,
+  maxSteps = MAX_ORCHESTRATOR_STEPS,
+  maxRetries = MAX_TOOL_RETRIES,
+}) {
+  if (typeof text !== "string" || text.trim().length === 0) {
+    throw new TypeError("text must be a non-empty string");
+  }
+
+  let transcript = "";
+  const toolRetries = new Map();
+
+  for (let step = 0; step < maxSteps; step += 1) {
+    const response = await model.generate({ prompt: buildPrompt(text, transcript) });
+    let proposal;
+
+    try {
+      proposal = proposalSchema.parse(extractJson(response.text));
+    } catch (error) {
+      transcript += `\nInvalid model response: ${error instanceof Error ? error.message : "unknown error"}\nRespond with only valid JSON.`;
+      continue;
+    }
+
+    if (proposal.type === "question") {
+      return { type: "question", question: proposal.question };
+    }
+
+    if (proposal.type === "plan") {
+      return { type: "plan", plan: proposal.plan };
+    }
+
+    let tool;
+    try {
+      tool = registry.get(proposal.tool);
+    } catch (error) {
+      throw error;
+    }
+
+    try {
+      if (proposal.tool === "geocode_place" &&
+          typeof proposal.arguments.text === "string" &&
+          isAmbiguousPlace(proposal.arguments.text)) {
+        return {
+          type: "question",
+          question: `Which ${proposal.arguments.text.replace(/^(?:the |a )/i, "")} do you mean? Please provide a specific name or location.`,
+        };
+      }
+
+      const parsedArgs = tool.argumentsSchema.safeParse(proposal.arguments);
+      if (!parsedArgs.success) {
+        throw new Error(`Invalid arguments for ${proposal.tool}`);
+      }
+
+      const result = await registry.execute(proposal.tool, parsedArgs.data);
+      transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(result)}`;
+      toolRetries.delete(proposal.tool);
+    } catch (error) {
+      const retries = (toolRetries.get(proposal.tool) ?? 0) + 1;
+      toolRetries.set(proposal.tool, retries);
+      transcript += `\nTool ${proposal.tool} failed: ${error instanceof Error ? error.message : "unknown error"}`;
+
+      if (retries > maxRetries) {
+        throw new Error(`Tool ${proposal.tool} failed after ${maxRetries} retries`);
+      }
+    }
+  }
+
+  throw new Error(`Orchestrator stopped after ${maxSteps} steps`);
+}

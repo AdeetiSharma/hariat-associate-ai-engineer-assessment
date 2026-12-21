@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { runTripOrchestrator } from "./orchestrator.js";
+import { createToolRegistry } from "./tools/index.js";
+import { mockMapsAdapter } from "../maps/mock.js";
+
+function fakeModel(responses) {
+  let index = 0;
+  return {
+    async generate() {
+      const response = responses[Math.min(index, responses.length - 1)];
+      index += 1;
+      return { text: typeof response === "string" ? response : JSON.stringify(response) };
+    },
+  };
+}
+
+describe("trip orchestrator", () => {
+  const registry = createToolRegistry({ mapsAdapter: mockMapsAdapter });
+
+  it("executes a tool call and feeds the result back to the model", async () => {
+    const model = fakeModel([
+      {
+        type: "tool_call",
+        tool: "geocode_place",
+        arguments: { text: "Avalon Mall" },
+      },
+      {
+        type: "plan",
+        plan: { summary: "Go to Avalon Mall", steps: ["Avalon Mall"] },
+      },
+    ]);
+
+    const result = await runTripOrchestrator({
+      text: "Take me to Avalon Mall",
+      model,
+      registry,
+    });
+
+    expect(result.type).toBe("plan");
+    expect(result.plan.summary).toBe("Go to Avalon Mall");
+  });
+
+  it("returns clarification instead of geocoding an ambiguous place", async () => {
+    const model = fakeModel([
+      {
+        type: "tool_call",
+        tool: "geocode_place",
+        arguments: { text: "the mall" },
+      },
+    ]);
+
+    const result = await runTripOrchestrator({
+      text: "Take me to the mall",
+      model,
+      registry,
+    });
+
+    expect(result.type).toBe("question");
+    expect(result.question).toContain("Which mall");
+  });
+
+  it("rejects disallowed tools", async () => {
+    const model = fakeModel([
+      {
+        type: "tool_call",
+        tool: "delete_trip",
+        arguments: {},
+      },
+    ]);
+
+    await expect(
+      runTripOrchestrator({ text: "Delete my trip", model, registry }),
+    ).rejects.toThrow('Tool "delete_trip" is not allowed');
+  });
+
+  it("returns malformed model output for another model turn", async () => {
+    const model = fakeModel([
+      "not json",
+      {
+        type: "question",
+        question: "Which destination do you mean?",
+      },
+    ]);
+
+    const result = await runTripOrchestrator({
+      text: "Take me somewhere",
+      model,
+      registry,
+    });
+
+    expect(result.type).toBe("question");
+  });
+});
