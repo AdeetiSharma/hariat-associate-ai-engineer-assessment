@@ -1,0 +1,464 @@
+﻿{
+    "message":  "Please note that HeiGITs Pelias instance has been deprecated. All information available at ask.openrouteservice.org",
+    "geocoding":  {
+                      "attribution":  "https://openrouteservice.org/terms-of-service/#attribution-geocode",
+                      "engine":  {
+                                     "author":  "Mapzen",
+                                     "name":  "Pelias",
+                                     "version":  "1.0"
+                                 },
+                      "query":  {
+                                    "boundary.country":  [
+                                                             "CAN"
+                                                         ],
+                                    "lang":  {
+                                                 "defaulted":  true,
+                                                 "iso6391":  "en",
+                                                 "iso6393":  "eng",
+                                                 "name":  "English",
+                                                 "via":  "default"
+                                             },
+                                    "layers":  [
+                                                   "venue",
+                                                   "street",
+                                                   "country",
+                                                   "macroregion",
+                                                   "region",
+                                                   "county",
+                                                   "localadmin",
+                                                   "locality",
+                                                   "borough",
+                                                   "neighbourhood",
+                                                   "continent",
+                                                   "empire",
+                                                   "dependency",
+                                                   "macrocounty",
+                                                   "macrohood",
+                                                   "microhood",
+                                                   "disputed",
+                                                   "postalcode",
+                                                   "ocean",
+                                                   "marinearea"
+                                               ],
+                                    "parsed_text":  {
+                                                        "admin":  "St. John\u0027s, Newfoundland and Labrador, Canada",
+                                                        "country":  "Canada",
+                                                        "locality":  "St. John\u0027s",
+                                                        "region":  "Newfoundland and Labrador",
+                                                        "street":  "Avalon Mall",
+                                                        "subject":  "Avalon Mall"
+                                                    },
+                                    "parser":  "pelias",
+                                    "private":  false,
+                                    "querySize":  20,
+                                    "size":  10,
+                                    "text":  "Avalon Mall, St. John\u0027s, Newfoundland and Labrador, Canada"
+                                },
+                      "timestamp":  1797819266724,
+                      "version":  "0.2",
+                      "warnings":  [
+                                       "performance optimization: excluding \u0027address\u0027 layer"
+                                   ]
+                  },
+    "type":  "FeatureCollection",
+    "bbox":  [
+                 -79.262289,
+                 43.195726,
+                 -52.702659,
+                 52.950744
+             ],
+    "features":  [
+                     {
+                         "bbox":  [
+                                      -52.7566481,
+                                      47.5602585,
+                                      -52.7514286,
+                                      47.5623698
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -52.754352,
+                                                              47.561377
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "point",
+                                            "addendum":  {
+                                                             "osm":  {
+                                                                         "opening_hours":  "Mo-Sa 09:30-21:30, Su 12:00-17:00"
+                                                                     }
+                                                         },
+                                            "confidence":  0.8,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 1",
+                                            "county_gid":  "whosonfirst:county:1158869009",
+                                            "gid":  "openstreetmap:venue:way/828211725",
+                                            "id":  "way/828211725",
+                                            "label":  "Avalon Mall, NL, Canada",
+                                            "layer":  "venue",
+                                            "match_type":  "fallback",
+                                            "name":  "Avalon Mall",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "way/828211725"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -52.723013,
+                                      47.566642,
+                                      -52.72212,
+                                      47.567302
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -52.722567,
+                                                              47.566972
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 1",
+                                            "county_gid":  "whosonfirst:county:1158869009",
+                                            "gid":  "openstreetmap:street:polyline:7557388",
+                                            "id":  "polyline:7557388",
+                                            "label":  "Avalon Street, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "Avalon Street",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:7557388",
+                                            "street":  "Avalon Street"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -66.89967,
+                                      52.950184,
+                                      -66.89916,
+                                      52.950744
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -66.899443,
+                                                              52.950473
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 10",
+                                            "county_gid":  "whosonfirst:county:1158869065",
+                                            "gid":  "openstreetmap:street:polyline:2703972",
+                                            "id":  "polyline:2703972",
+                                            "label":  "Avalon Drive, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "Avalon Drive",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:2703972",
+                                            "street":  "Avalon Drive"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -55.585951,
+                                      51.373188,
+                                      -55.585366,
+                                      51.374694
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -55.585659,
+                                                              51.373941
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 9",
+                                            "county_gid":  "whosonfirst:county:1158869067",
+                                            "gid":  "openstreetmap:street:polyline:4318631",
+                                            "id":  "polyline:4318631",
+                                            "label":  "Avalon Road, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "Avalon Road",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:4318631",
+                                            "street":  "Avalon Road"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -52.732444,
+                                      47.542283,
+                                      -52.730419,
+                                      47.543204
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -52.731494,
+                                                              47.54281
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 1",
+                                            "county_gid":  "whosonfirst:county:1158869009",
+                                            "gid":  "openstreetmap:street:polyline:7558115",
+                                            "id":  "polyline:7558115",
+                                            "label":  "Avalon Terrace, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "Avalon Terrace",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:7558115",
+                                            "street":  "Avalon Terrace"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -52.738207,
+                                      47.580426,
+                                      -52.736901,
+                                      47.581625
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -52.737424,
+                                                              47.580654
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 1",
+                                            "county_gid":  "whosonfirst:county:1158869009",
+                                            "gid":  "openstreetmap:street:polyline:7558338",
+                                            "id":  "polyline:7558338",
+                                            "label":  "Avalon Loop, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "Avalon Loop",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:7558338",
+                                            "street":  "Avalon Loop"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -52.703751,
+                                      47.571405,
+                                      -52.702659,
+                                      47.572799
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -52.702673,
+                                                              47.571887
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 1",
+                                            "county_gid":  "whosonfirst:county:1158869009",
+                                            "gid":  "openstreetmap:street:polyline:7557070",
+                                            "id":  "polyline:7557070",
+                                            "label":  "The Mall, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "The Mall",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:7557070",
+                                            "street":  "The Mall"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -55.154406,
+                                      47.16196,
+                                      -55.152585,
+                                      47.163087
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -55.15336,
+                                                              47.162626
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "county":  "Division No. 2",
+                                            "county_gid":  "whosonfirst:county:1158869027",
+                                            "gid":  "openstreetmap:street:polyline:8042097",
+                                            "id":  "polyline:8042097",
+                                            "label":  "Mall Street, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "Mall Street",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:8042097",
+                                            "street":  "Mall Street"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -79.262289,
+                                      43.195726,
+                                      -79.26181,
+                                      43.196989
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -79.262071,
+                                                              43.196361
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "gid":  "openstreetmap:street:polyline:11243530",
+                                            "id":  "polyline:11243530",
+                                            "label":  "Avalon Place, St. Catharines, ON, Canada",
+                                            "layer":  "street",
+                                            "locality":  "St. Catharines",
+                                            "locality_gid":  "whosonfirst:locality:101736345",
+                                            "match_type":  "exact",
+                                            "name":  "Avalon Place",
+                                            "region":  "Ontario",
+                                            "region_a":  "ON",
+                                            "region_gid":  "whosonfirst:region:85682057",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:11243530",
+                                            "street":  "Avalon Place"
+                                        },
+                         "type":  "Feature"
+                     },
+                     {
+                         "bbox":  [
+                                      -53.576321,
+                                      46.979421,
+                                      -53.573523,
+                                      46.984133
+                                  ],
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              -53.575214,
+                                                              46.981909
+                                                          ],
+                                          "type":  "Point"
+                                      },
+                         "properties":  {
+                                            "accuracy":  "centroid",
+                                            "confidence":  1,
+                                            "continent":  "North America",
+                                            "continent_gid":  "whosonfirst:continent:102191575",
+                                            "country":  "Canada",
+                                            "country_a":  "CAN",
+                                            "country_gid":  "whosonfirst:country:85633041",
+                                            "gid":  "openstreetmap:street:polyline:8214979",
+                                            "id":  "polyline:8214979",
+                                            "label":  "Southside Mall Bay, NL, Canada",
+                                            "layer":  "street",
+                                            "match_type":  "exact",
+                                            "name":  "Southside Mall Bay",
+                                            "region":  "Newfoundland and Labrador",
+                                            "region_a":  "NL",
+                                            "region_gid":  "whosonfirst:region:85682123",
+                                            "source":  "openstreetmap",
+                                            "source_id":  "polyline:8214979",
+                                            "street":  "Southside Mall Bay"
+                                        },
+                         "type":  "Feature"
+                     }
+                 ]
+}

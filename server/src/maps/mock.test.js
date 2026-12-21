@@ -5,11 +5,11 @@ describe("mock maps adapter", () => {
   it("returns an explicitly simulated geocode result", async () => {
     const result = await mockMapsAdapter.geocodePlace("Avalon Mall");
 
-    expect(result.source).toBe("Simulated");
+    expect(result.source).toContain("Simulated");
     expect(result.name).toContain("Avalon Mall");
   });
 
-  it("returns a deterministic route for at least two coordinates", async () => {
+  it("returns a recorded fixture route for at least two coordinates", async () => {
     const coordinates = [
       [47.5605, -52.7126],
       [47.5705, -52.7226],
@@ -17,10 +17,10 @@ describe("mock maps adapter", () => {
 
     const route = await mockMapsAdapter.computeRoute({ coordinates });
 
-    expect(route.source).toBe("Simulated");
-    expect(route.distanceMeters).toBe(1000);
-    expect(route.durationSeconds).toBe(300);
-    expect(route.geometry.coordinates).toEqual(coordinates);
+    expect(route.source).toContain("Avalon fixture replay");
+    expect(route.distanceMeters).toBe(3859.8);
+    expect(route.durationSeconds).toBe(384.7);
+    expect(route.geometry.type).toBe("LineString");
   });
 
   it("rejects routes with fewer than two coordinates", async () => {
