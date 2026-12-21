@@ -112,6 +112,50 @@
   color: #b91c1c;
 }
 
+.history-panel {
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.history-panel ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-panel li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.history-panel li div {
+  display: grid;
+  gap: 2px;
+}
+
+.history-panel li span {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.history-panel button {
+  border: 1px solid #dc2626;
+  border-radius: 6px;
+  background: #fff;
+  color: #b91c1c;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
 .map-panel {
   position: relative;
   height: min(70vh, 620px);

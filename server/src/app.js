@@ -4,6 +4,7 @@ import "dotenv/config";
 import { pool } from "./db/pool.js";
 import { mapsRouter } from "./routes/mapsRoutes.js";
 import { planRouter } from "./routes/planRoutes.js";
+import { tripsRouter } from "./routes/tripRoutes.js";
 
 export const app = express();
 
@@ -12,6 +13,7 @@ app.use(express.json());
 
 app.use("/api/maps", mapsRouter);
 app.use("/api/plan", planRouter);
+app.use("/api/trips", tripsRouter);
 
 app.get("/health", (_request, response) => {
   response.json({ status: "ok" });

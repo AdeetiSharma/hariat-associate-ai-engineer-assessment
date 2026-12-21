@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS trips (
   user_id UUID REFERENCES users(id),
   session_id UUID REFERENCES sessions(id),
   status TEXT NOT NULL,
+  idempotency_key TEXT UNIQUE,
+  request_text TEXT,
+  route_distance_meters DOUBLE PRECISION,
+  route_duration_seconds DOUBLE PRECISION,
+  route_geometry JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

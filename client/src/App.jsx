@@ -22,6 +22,8 @@ function App() {
   const [plan, setPlan] = useState(null)
   const [planStatus, setPlanStatus] = useState('idle')
   const [confirmationMessage, setConfirmationMessage] = useState('')
+  const [history, setHistory] = useState([])
+  const [confirming, setConfirming] = useState(false)
   const [statusMessage, setStatusMessage] = useState(
     'Choose whether to share your location.',
   )
@@ -56,6 +58,7 @@ function App() {
 
       setPlan(data)
       setPlanStatus('ready')
+      sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
     } catch (error) {
       setPlan(null)
       setPlanStatus('error')
@@ -63,13 +66,70 @@ function App() {
     }
   }
 
-  const confirmPlan = () => {
+  const loadHistory = async () => {
+    try {
+      const response = await fetch('http://localhost:3001/api/trips')
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Could not load trip history')
+      setHistory(data.trips)
+    } catch (error) {
+      setConfirmationMessage(error instanceof Error ? error.message : 'Could not load trip history')
+    }
+  }
+
+  useEffect(() => {
+    loadHistory()
+  }, [])
+
+  const confirmPlan = async () => {
     if (!plan) return
 
-    const savedTrips = JSON.parse(localStorage.getItem('hariat-confirmed-trips') ?? '[]')
-    savedTrips.push({ ...plan, confirmedAt: new Date().toISOString() })
-    localStorage.setItem('hariat-confirmed-trips', JSON.stringify(savedTrips))
-    setConfirmationMessage('Trip confirmed and saved locally.')
+    setConfirming(true)
+    setConfirmationMessage('')
+    const idempotencyKey = sessionStorage.getItem('hariat-confirm-key') || crypto.randomUUID()
+    sessionStorage.setItem('hariat-confirm-key', idempotencyKey)
+
+    try {
+      const response = await fetch('http://localhost:3001/api/trips', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          requestText: requestText,
+          origin: position ? { latitude: position[0], longitude: position[1] } : null,
+          destination: {
+            name: plan.destination.name,
+            latitude: plan.destination.coordinates.latitude,
+            longitude: plan.destination.coordinates.longitude,
+          },
+          route: plan.route ? {
+            distanceMeters: plan.route.distanceMeters,
+            durationSeconds: plan.route.durationSeconds,
+            geometry: plan.route.geometry,
+          } : null,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Could not save trip')
+      setConfirmationMessage(data.idempotentReplay ? 'Trip already saved.' : 'Trip saved.')
+      await loadHistory()
+    } catch (error) {
+      setConfirmationMessage(error instanceof Error ? error.message : 'Could not save trip')
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  const deleteTrip = async (id) => {
+    try {
+      const response = await fetch(`http://localhost:3001/api/trips/${id}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error('Could not delete trip')
+      await loadHistory()
+    } catch (error) {
+      setConfirmationMessage(error instanceof Error ? error.message : 'Could not delete trip')
+    }
   }
 
   const requestLocation = () => {
@@ -164,10 +224,31 @@ function App() {
               </>
             )}
           </dl>
-          <button type="button" onClick={confirmPlan}>Confirm</button>
+          <button type="button" onClick={confirmPlan} disabled={confirming}>
+            {confirming ? 'Saving...' : 'Confirm'}
+          </button>
           {confirmationMessage && <p>{confirmationMessage}</p>}
         </section>
       )}
+
+      <section className="history-panel">
+        <h2>Trip history</h2>
+        {history.length === 0 ? (
+          <p>No saved trips.</p>
+        ) : (
+          <ul>
+            {history.map((trip) => (
+              <li key={trip.id}>
+                <div>
+                  <strong>{trip.request_text}</strong>
+                  <span>{trip.stops?.map((stop) => stop.place_name).join(' → ')}</span>
+                </div>
+                <button type="button" onClick={() => deleteTrip(trip.id)}>Delete</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="map-panel" aria-label="Map">
         <MapContainer center={center} zoom={13} scrollWheelZoom>
