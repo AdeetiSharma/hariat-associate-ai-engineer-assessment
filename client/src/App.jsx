@@ -1,9 +1,71 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CircleMarker, MapContainer, Polyline, TileLayer, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
 const DEFAULT_CENTER = [47.5605, -52.7126]
+
+const EARTH_RADIUS_METERS = 6371000
+
+function toRadians(degrees) {
+  return degrees * (Math.PI / 180)
+}
+
+function haversineMeters([latitudeA, longitudeA], [latitudeB, longitudeB]) {
+  const latitudeDelta = toRadians(latitudeB - latitudeA)
+  const longitudeDelta = toRadians(longitudeB - longitudeA)
+  const a =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(toRadians(latitudeA)) *
+      Math.cos(toRadians(latitudeB)) *
+      Math.sin(longitudeDelta / 2) ** 2
+  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(a))
+}
+
+function pointToSegmentDistanceMeters(point, segmentStart, segmentEnd) {
+  const latitude = point[0]
+  const longitudeScale = Math.cos(toRadians(latitude))
+  const toXY = ([segmentLatitude, segmentLongitude]) => [
+    segmentLongitude * longitudeScale * 111320,
+    segmentLatitude * 111320,
+  ]
+  const [pointX, pointY] = toXY(point)
+  const [startX, startY] = toXY(segmentStart)
+  const [endX, endY] = toXY(segmentEnd)
+  const segmentX = endX - startX
+  const segmentY = endY - startY
+  const segmentLengthSquared = segmentX ** 2 + segmentY ** 2
+  if (segmentLengthSquared === 0) return haversineMeters(point, segmentStart)
+
+  const projection = Math.max(
+    0,
+    Math.min(
+      1,
+      ((pointX - startX) * segmentX + (pointY - startY) * segmentY) /
+        segmentLengthSquared,
+    ),
+  )
+  const projectedPoint = [
+    (startY + projection * segmentY) / 111320,
+    (startX + projection * segmentX) / (111320 * longitudeScale),
+  ]
+  return haversineMeters(point, projectedPoint)
+}
+
+function distanceFromRouteMeters(point, routeCoordinates) {
+  if (!Array.isArray(routeCoordinates) || routeCoordinates.length < 2) return null
+
+  let closestDistance = Infinity
+  for (let index = 1; index < routeCoordinates.length; index += 1) {
+    const segmentStart = [routeCoordinates[index - 1][1], routeCoordinates[index - 1][0]]
+    const segmentEnd = [routeCoordinates[index][1], routeCoordinates[index][0]]
+    closestDistance = Math.min(
+      closestDistance,
+      pointToSegmentDistanceMeters(point, segmentStart, segmentEnd),
+    )
+  }
+  return closestDistance
+}
 
 function RecenterMap({ center }) {
   const map = useMap()
@@ -26,9 +88,20 @@ function App() {
   const [confirming, setConfirming] = useState(false)
   const [manualMode, setManualMode] = useState(false)
   const [manualAddress, setManualAddress] = useState('')
+  const [offRouteStatus, setOffRouteStatus] = useState('Waiting for route')
+  const [isSimulated, setIsSimulated] = useState(false)
   const [statusMessage, setStatusMessage] = useState(
     'Choose whether to share your location.',
   )
+  const watchIdRef = useRef(null)
+  const offRouteCountRef = useRef(0)
+  const recalculatingRef = useRef(false)
+  const simulationIndexRef = useRef(0)
+  const planRef = useRef(plan)
+
+  useEffect(() => {
+    planRef.current = plan
+  }, [plan])
 
   const submitPlan = async (event) => {
     event.preventDefault()
@@ -205,6 +278,74 @@ function App() {
     }
   }
 
+  const recalculateRoute = async (fromPosition) => {
+    const currentPlan = planRef.current
+    if (!currentPlan?.destination || recalculatingRef.current) return
+
+    recalculatingRef.current = true
+    setOffRouteStatus('Off-route confirmed; recalculating...')
+
+    try {
+      const response = await fetch('http://localhost:3001/api/maps/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coordinates: [
+            [fromPosition[1], fromPosition[0]],
+            [
+              currentPlan.destination.coordinates.longitude,
+              currentPlan.destination.coordinates.latitude,
+            ],
+          ],
+          profile: 'driving-car',
+        }),
+      })
+      const route = await response.json()
+      if (!response.ok) throw new Error(route.error || 'Route recalculation failed')
+
+      const updatedPlan = {
+        ...currentPlan,
+        route: {
+          distanceMeters: route.distanceMeters,
+          durationSeconds: route.durationSeconds,
+          geometry: route.geometry,
+          source: route.source,
+          timestamp: new Date().toISOString(),
+        },
+      }
+      planRef.current = updatedPlan
+      setPlan(updatedPlan)
+      setOffRouteStatus('Route recalculated')
+    } catch (error) {
+      setOffRouteStatus(error instanceof Error ? error.message : 'Route recalculation failed')
+    } finally {
+      recalculatingRef.current = false
+    }
+  }
+
+  const processLocation = (nextPosition) => {
+    setPosition(nextPosition)
+    const routeCoordinates = planRef.current?.route?.geometry?.coordinates
+    const distance = distanceFromRouteMeters(nextPosition, routeCoordinates)
+    if (distance === null) {
+      setOffRouteStatus('Waiting for route')
+      offRouteCountRef.current = 0
+      return
+    }
+
+    if (distance > 50) {
+      offRouteCountRef.current += 1
+      setOffRouteStatus(`Off route (${offRouteCountRef.current}/3 readings)`)
+      if (offRouteCountRef.current >= 3) {
+        offRouteCountRef.current = 0
+        void recalculateRoute(nextPosition)
+      }
+    } else {
+      offRouteCountRef.current = 0
+      setOffRouteStatus(`On route (${Math.round(distance)} m from line)`)
+    }
+  }
+
   const requestLocation = () => {
     if (!navigator.geolocation) {
       setLocationStatus('unavailable')
@@ -215,13 +356,7 @@ function App() {
     setLocationStatus('requesting')
     setStatusMessage('Waiting for browser location permission...')
 
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setPosition([coords.latitude, coords.longitude])
-        setLocationStatus('granted')
-        setStatusMessage('Current location acquired.')
-      },
-      (error) => {
+    const handleLocationError = (error) => {
         if (error.code === error.PERMISSION_DENIED) {
           setLocationStatus('denied')
           setStatusMessage('Location permission denied. The map is using a fallback view.')
@@ -230,9 +365,55 @@ function App() {
 
         setLocationStatus('unavailable')
         setStatusMessage('Current location could not be acquired.')
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        processLocation([coords.latitude, coords.longitude])
+        setLocationStatus('granted')
+        setStatusMessage('Current location acquired.')
       },
+      handleLocationError,
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
     )
+
+    if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current)
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      ({ coords }) => {
+        processLocation([coords.latitude, coords.longitude])
+        setLocationStatus('granted')
+        setStatusMessage('Live location updates active.')
+      },
+      handleLocationError,
+      { enableHighAccuracy: false, maximumAge: 5000, timeout: 10000 },
+    )
+  }
+
+  useEffect(() => () => {
+    if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current)
+  }, [])
+
+  const moveSimulated = () => {
+    const routeCoordinates = planRef.current?.route?.geometry?.coordinates
+    if (!Array.isArray(routeCoordinates) || routeCoordinates.length < 2) return
+
+    setIsSimulated(true)
+    const step = Math.max(1, Math.floor(routeCoordinates.length / 20))
+    simulationIndexRef.current = (simulationIndexRef.current + step) % routeCoordinates.length
+    const [longitude, latitude] = routeCoordinates[simulationIndexRef.current]
+    processLocation([latitude, longitude])
+  }
+
+  const simulateOffRoute = () => {
+    const routeCoordinates = planRef.current?.route?.geometry?.coordinates
+    if (!Array.isArray(routeCoordinates) || routeCoordinates.length < 2) return
+
+    setIsSimulated(true)
+    const [longitude, latitude] = routeCoordinates[Math.floor(routeCoordinates.length / 2)]
+    const offRoutePoint = [latitude + 0.006, longitude + 0.008]
+    for (let reading = 0; reading < 3; reading += 1) {
+      processLocation(offRoutePoint)
+    }
   }
 
   const center = position ?? DEFAULT_CENTER
@@ -254,7 +435,17 @@ function App() {
         {locationStatus === 'granted' && (
           <span>Precise coordinates are used only in this browser session.</span>
         )}
+        {plan?.route && <span>Off-route status: {offRouteStatus}</span>}
       </section>
+
+      {plan?.route && (
+        <section className="demo-controls" aria-label="Movement simulation">
+          <strong>Demo movement</strong>
+          <button type="button" onClick={moveSimulated}>Move simulated position along route</button>
+          <button type="button" onClick={simulateOffRoute}>Simulate 3 off-route readings</button>
+          {isSimulated && <span>Simulated position — not GPS</span>}
+        </section>
+      )}
 
       <form className="plan-form" onSubmit={submitPlan}>
         <label htmlFor="trip-request">Trip request</label>
@@ -362,7 +553,9 @@ function App() {
             />
           )}
         </MapContainer>
-        <div className="map-source">OpenStreetMap tiles · {position ? 'Browser location' : 'Fallback map'} · just now</div>
+        <div className="map-source">
+          OpenStreetMap tiles · {isSimulated ? 'Simulated position' : position ? 'Browser location' : 'Fallback map'} · just now
+        </div>
       </section>
     </main>
   )

@@ -112,6 +112,31 @@
   color: #b91c1c;
 }
 
+.demo-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+.demo-controls button {
+  border: 1px solid #2563eb;
+  border-radius: 6px;
+  background: #fff;
+  color: #1d4ed8;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.demo-controls span {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
 .history-panel {
   margin-bottom: 12px;
   padding: 14px;
