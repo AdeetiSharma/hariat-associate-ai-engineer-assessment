@@ -7,10 +7,6 @@ export const tripsRouter = express.Router();
 
 const tripRequestSchema = z.object({
   requestText: z.string().trim().min(1),
-  origin: z.object({
-    latitude: z.number(),
-    longitude: z.number(),
-  }).nullable().optional(),
   destination: z.object({
     name: z.string().trim().min(1),
     latitude: z.number(),
@@ -19,7 +15,6 @@ const tripRequestSchema = z.object({
   route: z.object({
     distanceMeters: z.number().nonnegative(),
     durationSeconds: z.number().nonnegative(),
-    geometry: z.unknown(),
   }).nullable().optional(),
 });
 
@@ -59,26 +54,15 @@ tripsRouter.post("/", async (request, response) => {
       `INSERT INTO trips (
          id, status, idempotency_key, request_text,
          route_distance_meters, route_duration_seconds, route_geometry
-       ) VALUES ($1, 'confirmed', $2, $3, $4, $5, $6::jsonb)`,
+       ) VALUES ($1, 'confirmed', $2, $3, $4, $5, NULL)`,
       [
         tripId,
         idempotencyKey,
         parsed.data.requestText,
         parsed.data.route?.distanceMeters ?? null,
         parsed.data.route?.durationSeconds ?? null,
-        parsed.data.route ? JSON.stringify(parsed.data.route.geometry) : null,
       ],
     );
-
-    let position = 0;
-    if (parsed.data.origin) {
-      await client.query(
-        `INSERT INTO stops (
-           id, trip_id, position, place_name, provider_place_id, latitude, longitude
-         ) VALUES ($1, $2, $3, 'Current location', NULL, $4, $5)`,
-        [randomUUID(), tripId, position++, parsed.data.origin.latitude, parsed.data.origin.longitude],
-      );
-    }
 
     await client.query(
       `INSERT INTO stops (
@@ -87,7 +71,7 @@ tripsRouter.post("/", async (request, response) => {
       [
         randomUUID(),
         tripId,
-        position,
+        0,
         parsed.data.destination.name,
         parsed.data.destination.latitude,
         parsed.data.destination.longitude,

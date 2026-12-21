@@ -24,6 +24,8 @@ function App() {
   const [confirmationMessage, setConfirmationMessage] = useState('')
   const [history, setHistory] = useState([])
   const [confirming, setConfirming] = useState(false)
+  const [manualMode, setManualMode] = useState(false)
+  const [manualAddress, setManualAddress] = useState('')
   const [statusMessage, setStatusMessage] = useState(
     'Choose whether to share your location.',
   )
@@ -32,6 +34,7 @@ function App() {
     event.preventDefault()
     setPlanStatus('loading')
     setConfirmationMessage('')
+    setManualMode(false)
 
     const body = {
       text: requestText,
@@ -44,11 +47,15 @@ function App() {
       }
     }
 
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), 10000)
+
     try {
       const response = await fetch('http://localhost:3001/api/plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: controller.signal,
       })
       const data = await response.json()
 
@@ -59,10 +66,75 @@ function App() {
       setPlan(data)
       setPlanStatus('ready')
       sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
-    } catch (error) {
+    } catch {
       setPlan(null)
       setPlanStatus('error')
-      setConfirmationMessage(error instanceof Error ? error.message : 'Planning failed')
+      setManualAddress(requestText)
+      setManualMode(true)
+      setConfirmationMessage('AI planning timed out or failed. Enter a destination address manually.')
+    } finally {
+      window.clearTimeout(timeoutId)
+    }
+  }
+
+  const submitManualAddress = async (event) => {
+    event.preventDefault()
+    setPlanStatus('loading')
+    setConfirmationMessage('')
+
+    try {
+      const geocodeResponse = await fetch('http://localhost:3001/api/maps/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: manualAddress }),
+      })
+      const destination = await geocodeResponse.json()
+      if (!geocodeResponse.ok) throw new Error(destination.error || 'Address geocoding failed')
+
+      let route = null
+      if (position) {
+        const routeResponse = await fetch('http://localhost:3001/api/maps/route', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            coordinates: [
+              [position[1], position[0]],
+              [destination.longitude, destination.latitude],
+            ],
+            profile: 'driving-car',
+          }),
+        })
+        const routeData = await routeResponse.json()
+        if (!routeResponse.ok) throw new Error(routeData.error || 'Route calculation failed')
+        route = {
+          distanceMeters: routeData.distanceMeters,
+          durationSeconds: routeData.durationSeconds,
+          geometry: routeData.geometry,
+          source: routeData.source,
+          timestamp: new Date().toISOString(),
+        }
+      }
+
+      const timestamp = new Date().toISOString()
+      setPlan({
+        type: 'plan',
+        destination: {
+          name: destination.name,
+          coordinates: {
+            latitude: destination.latitude,
+            longitude: destination.longitude,
+          },
+          source: destination.source,
+          timestamp,
+        },
+        route,
+      })
+      setPlanStatus('ready')
+      setManualMode(false)
+      sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
+    } catch (error) {
+      setPlanStatus('error')
+      setConfirmationMessage(error instanceof Error ? error.message : 'Manual planning failed')
     }
   }
 
@@ -78,7 +150,10 @@ function App() {
   }
 
   useEffect(() => {
-    loadHistory()
+    const timer = window.setTimeout(() => {
+      void loadHistory()
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [])
 
   const confirmPlan = async () => {
@@ -98,7 +173,6 @@ function App() {
         },
         body: JSON.stringify({
           requestText: requestText,
-          origin: position ? { latitude: position[0], longitude: position[1] } : null,
           destination: {
             name: plan.destination.name,
             latitude: plan.destination.coordinates.latitude,
@@ -107,7 +181,6 @@ function App() {
           route: plan.route ? {
             distanceMeters: plan.route.distanceMeters,
             durationSeconds: plan.route.durationSeconds,
-            geometry: plan.route.geometry,
           } : null,
         }),
       })
@@ -197,6 +270,20 @@ function App() {
           </button>
         </div>
       </form>
+
+      {manualMode && (
+        <form className="plan-form" onSubmit={submitManualAddress}>
+          <label htmlFor="manual-address">Manual destination address</label>
+          <div className="plan-form-row">
+            <input
+              id="manual-address"
+              value={manualAddress}
+              onChange={(event) => setManualAddress(event.target.value)}
+            />
+            <button type="submit" disabled={planStatus === 'loading'}>Plan address</button>
+          </div>
+        </form>
+      )}
 
       {planStatus === 'error' && <p className="plan-error">{confirmationMessage}</p>}
 
