@@ -54,6 +54,7 @@ export async function runTripOrchestrator({
   text,
   model,
   registry,
+  origin,
   maxSteps = MAX_ORCHESTRATOR_STEPS,
   maxRetries = MAX_TOOL_RETRIES,
 }) {
@@ -64,6 +65,7 @@ export async function runTripOrchestrator({
   let transcript = "";
   const toolRetries = new Map();
   let hasSuccessfulTool = false;
+  const toolResults = [];
 
   for (let step = 0; step < maxSteps; step += 1) {
     const response = await model.generate({ prompt: buildPrompt(text, transcript) });
@@ -85,7 +87,11 @@ export async function runTripOrchestrator({
         transcript += "\nA plan cannot be returned until at least one tool succeeds. Call an allowed tool first.";
         continue;
       }
-      return { type: "plan", plan: proposal.plan };
+      return {
+        type: "plan",
+        plan: proposal.plan,
+        toolResults,
+      };
     }
 
     let tool;
@@ -114,6 +120,22 @@ export async function runTripOrchestrator({
       transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(result)}`;
       toolRetries.delete(proposal.tool);
       hasSuccessfulTool = true;
+      toolResults.push({ tool: proposal.tool, result });
+
+      if (proposal.tool === "geocode_place" &&
+          origin &&
+          Number.isFinite(origin.latitude) &&
+          Number.isFinite(origin.longitude)) {
+        const route = await registry.execute("compute_route", {
+          coordinates: [
+            [origin.longitude, origin.latitude],
+            [result.longitude, result.latitude],
+          ],
+          profile: "driving-car",
+        });
+        toolResults.push({ tool: "compute_route", result: route });
+        transcript += `\nTool compute_route result: ${JSON.stringify(route)}`;
+      }
     } catch (error) {
       const retries = (toolRetries.get(proposal.tool) ?? 0) + 1;
       toolRetries.set(proposal.tool, retries);
