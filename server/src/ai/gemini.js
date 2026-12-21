@@ -2,7 +2,7 @@ import "dotenv/config";
 import { GoogleGenAI } from "@google/genai";
 import { ModelAdapter } from "./modelAdapter.js";
 
-const DEFAULT_MODEL = "gemini-3.8-flash";
+const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 const MODEL_TIMEOUT_MS = 10000;
 
 export class GeminiAdapter extends ModelAdapter {

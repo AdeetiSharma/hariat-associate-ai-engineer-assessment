@@ -90,4 +90,30 @@ describe("trip orchestrator", () => {
 
     expect(result.type).toBe("question");
   });
+
+  it("does not accept a plan before any tool succeeds", async () => {
+    const model = fakeModel([
+      {
+        type: "plan",
+        plan: { summary: "Unverified plan", steps: [] },
+      },
+      {
+        type: "tool_call",
+        tool: "geocode_place",
+        arguments: { text: "Avalon Mall" },
+      },
+      {
+        type: "plan",
+        plan: { summary: "Verified plan", steps: ["Avalon Mall"] },
+      },
+    ]);
+
+    const result = await runTripOrchestrator({
+      text: "Take me to Avalon Mall",
+      model,
+      registry,
+    });
+
+    expect(result.plan.summary).toBe("Verified plan");
+  });
 });

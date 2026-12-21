@@ -63,6 +63,7 @@ export async function runTripOrchestrator({
 
   let transcript = "";
   const toolRetries = new Map();
+  let hasSuccessfulTool = false;
 
   for (let step = 0; step < maxSteps; step += 1) {
     const response = await model.generate({ prompt: buildPrompt(text, transcript) });
@@ -80,6 +81,10 @@ export async function runTripOrchestrator({
     }
 
     if (proposal.type === "plan") {
+      if (!hasSuccessfulTool) {
+        transcript += "\nA plan cannot be returned until at least one tool succeeds. Call an allowed tool first.";
+        continue;
+      }
       return { type: "plan", plan: proposal.plan };
     }
 
@@ -108,6 +113,7 @@ export async function runTripOrchestrator({
       const result = await registry.execute(proposal.tool, parsedArgs.data);
       transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(result)}`;
       toolRetries.delete(proposal.tool);
+      hasSuccessfulTool = true;
     } catch (error) {
       const retries = (toolRetries.get(proposal.tool) ?? 0) + 1;
       toolRetries.set(proposal.tool, retries);
