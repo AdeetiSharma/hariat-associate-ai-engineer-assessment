@@ -2,11 +2,14 @@ import cors from "cors";
 import express from "express";
 import "dotenv/config";
 import { pool } from "./db/pool.js";
+import { mapsRouter } from "./routes/mapsRoutes.js";
 
 export const app = express();
 
 app.use(cors());
 app.use(express.json());
+
+app.use("/api/maps", mapsRouter);
 
 app.get("/health", (_request, response) => {
   response.json({ status: "ok" });
