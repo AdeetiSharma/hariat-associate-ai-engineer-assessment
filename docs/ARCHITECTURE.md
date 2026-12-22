@@ -8,28 +8,37 @@ model calls, tool execution, maps-provider adapters, trip APIs, and PostgreSQL
 access.
 
 ```mermaid
-flowchart LR
-  subgraph Browser[Browser trust boundary]
-    U[Browser user] --> C[React/Vite/Leaflet]
+flowchart TB
+  subgraph B["Browser (untrusted client)"]
+    UI["React + Leaflet UI<br/>request box · map · history"]
   end
-  subgraph Server[Application server trust boundary]
-    C -->|POST /api/plan| E[Express]
-    C -->|POST /api/trips| E
-    E --> X[Constraint extraction call]
-    E --> O[Trip orchestrator call]
-    O --> R[Tool registry]
-    R --> M[Maps adapter factory]
-    R --> TR[Validated tool result]
-    TR --> E
-    E --> DB[(PostgreSQL)]
+  subgraph S["Express server (trusted: all decisions and checks)"]
+    API["REST API<br/>/api/plan · /api/trips · /api/maps"]
+    EX["Constraint extraction<br/>prompt extract.v1"]
+    ORCH["Orchestrator loop<br/>prompt planner.v1 · max 6 steps · 2 retries"]
+    VAL["Allow-list + Zod checks<br/>arguments in · results out"]
+    TOOLS["Tool registry<br/>geocode_place · search_nearby_places · compute_route"]
+    FEAS["Deadline feasibility<br/>plain code, no AI"]
+    ADP["Maps adapter"]
+    MOCK["Mock fixtures<br/>labelled Simulated"]
+    DB[("PostgreSQL<br/>trips · stops")]
   end
-  subgraph ThirdParty[Third-party trust boundary]
-    X --> G[Gemini]
-    O --> G
-    M --> MOCK[Mock fixtures]
-    M --> ORS[HeiGIT/ORS]
+  subgraph T["Third-party services (output treated as untrusted)"]
+    GEM["Google Gemini"]
+    ORS["HeiGIT / OpenRouteService"]
   end
-  E --> C
+  UI -->|"text + optional origin"| API
+  API --> EX
+  API --> ORCH
+  EX <-->|"JSON constraints"| GEM
+  ORCH <-->|"proposes one action"| GEM
+  ORCH --> VAL --> TOOLS --> ADP
+  ADP --> ORS
+  ADP --> MOCK
+  EX --> FEAS
+  TOOLS -->|"validated results"| FEAS
+  API -->|"confirmed trip"| DB
+  API -->|"plan built from tool results"| UI
 ```
 
 The model and its output are untrusted. Server-side allow-listing and Zod
