@@ -40,6 +40,8 @@ async function runCase(testCase) {
       passed =
         (testCase.scenario === "ambiguous" && actual === "question") ||
         (testCase.scenario === "clear" && actual === "plan");
+      testCase.kind = "live-model";
+      testCase.costEstimate = "unknown/live model";
     } else if (testCase.scenario === "ambiguous") {
       const result = await runTripOrchestrator({
         text: "Take me to the mall",
@@ -207,7 +209,7 @@ async function runCase(testCase) {
     actual,
     pass: passed,
     latencyMs: Math.round(performance.now() - started),
-    costEstimate: "$0 (fake model)",
+    costEstimate: testCase.costEstimate ?? "$0 (fake model)",
   };
 }
 
@@ -221,12 +223,21 @@ async function main() {
   const rows = results.map((result) =>
     `| ${result.id} | ${result.kind} | ${result.expected} | ${result.actual} | ${result.pass ? "PASS" : "FAIL"} | ${result.latencyMs} ms | ${result.costEstimate} |`,
   );
+  const liveResults = results.filter((result) => result.kind === "live-model");
+  const liveSummary = live
+    ? `Live model tests: ${liveResults.filter((result) => result.pass).length}/${liveResults.length} passed`
+    : "Live model tests: not executed";
   const report = [
     "# Evaluation Results",
     "",
-    `Mode: ${live ? "optional live requested" : "fake model + fixtures"}`,
+    `Mode: ${live ? "live model requested for clear/ambiguous cases; remaining cases fake model + fixtures" : "fake model + fixtures"}`,
     "",
     `Summary: ${passed}/${results.length} passed`,
+    "",
+    liveSummary,
+    "Mock map provider: fake/fixture cases use the mock maps adapter.",
+    "Real provider verification: not executed by this suite.",
+    "Unit/integration/harness/live-model classifications are shown in the table.",
     "",
     "| Case | Kind | Expected | Actual | Result | Latency | Cost estimate |",
     "|---|---|---|---|---|---:|---|",

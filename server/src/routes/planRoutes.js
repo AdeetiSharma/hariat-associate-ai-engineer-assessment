@@ -31,6 +31,12 @@ export function withDeadline(promise, timeoutMs = PLANNING_DEADLINE_MS) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
 }
 
+export function getMultiStopLimitation(stops) {
+  return Array.isArray(stops) && stops.length > 0
+    ? "Multi-stop route feasibility is unavailable: intermediate stops are not routed or resolved as legs."
+    : null;
+}
+
 const planRequestSchema = z.object({
   text: z.string().trim().min(1),
   origin: z.object({
@@ -125,8 +131,13 @@ planRouter.post("/", async (request, response) => {
     const unknownStops = constraints?.stops
       ?.filter((stop) => !Object.hasOwn({ gas: true, pharmacy: true, coffee: true }, stop.type))
       .map((stop) => stop.type) ?? [];
+    const multiStopLimitation = getMultiStopLimitation(constraints?.stops);
+    if (multiStopLimitation) {
+      feasibility = null;
+      feasibilityUnavailable = true;
+    }
 
-    if (constraints?.deadlineMinutesFromNow && route && unknownStops.length === 0) {
+    if (!multiStopLimitation && constraints?.deadlineMinutesFromNow && route && unknownStops.length === 0) {
       const now = new Date();
       const deadline = new Date(now.getTime() + constraints.deadlineMinutesFromNow * 60000);
       feasibility = checkDeadlineFeasibility({
@@ -136,7 +147,7 @@ planRouter.post("/", async (request, response) => {
         stops: constraints.stops,
         bufferMinutes: 5,
       });
-    } else if (constraints && (!constraints.deadlineMinutesFromNow || !route || unknownStops.length > 0)) {
+    } else if (!multiStopLimitation && constraints && (!constraints.deadlineMinutesFromNow || !route || unknownStops.length > 0)) {
       feasibilityUnavailable = true;
     }
 
@@ -146,6 +157,7 @@ planRouter.post("/", async (request, response) => {
       constraints,
       feasibility,
       feasibilityUnavailable,
+      multiStopLimitation,
       unknownStops,
       constraintNote: constraints?.note ?? null,
       destination: geocode ? {
