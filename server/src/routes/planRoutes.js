@@ -18,6 +18,19 @@ const planRateLimit = rateLimit({
 
 planRouter.use(planRateLimit);
 
+export const PLANNING_DEADLINE_MS = 10000;
+
+export function withDeadline(promise, timeoutMs = PLANNING_DEADLINE_MS) {
+  let timeoutId;
+  const timeout = new Promise((_, reject) => {
+    timeoutId = setTimeout(
+      () => reject(Object.assign(new Error("Planning request deadline exceeded"), { code: "PLANNING_TIMEOUT" })),
+      timeoutMs,
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
+}
+
 const planRequestSchema = z.object({
   text: z.string().trim().min(1),
   origin: z.object({
@@ -74,22 +87,27 @@ planRouter.post("/", async (request, response) => {
   }
 
   try {
-    const model = createGeminiAdapter();
-    let constraints = null;
-    let extractionFailed = false;
-    try {
-      constraints = await extractConstraints(model, parsed.data.text);
-    } catch {
-      constraints = null;
-      extractionFailed = true;
-    }
+    const extractionModel = createGeminiAdapter();
+    const orchestrationModel = createGeminiAdapter();
+    const registry = createToolRegistry();
 
-    const orchestrated = await runTripOrchestrator({
-      text: parsed.data.text,
-      model,
-      registry: createToolRegistry(),
-      origin: parsed.data.origin,
-    });
+    const [constraintsResult, orchestrated] = await withDeadline(
+      Promise.all([
+        extractConstraints(extractionModel, parsed.data.text).then(
+          (constraints) => ({ ok: true, constraints }),
+          (error) => ({ ok: false, constraints: null, error }),
+        ),
+        runTripOrchestrator({
+          text: parsed.data.text,
+          model: orchestrationModel,
+          registry,
+          origin: parsed.data.origin,
+        }),
+      ]),
+    );
+
+    const constraints = constraintsResult.ok ? constraintsResult.constraints : null;
+    const extractionFailed = !constraintsResult.ok;
 
     const geocode = orchestrated.toolResults?.find(({ tool }) => tool === "geocode_place")?.result;
     const route = orchestrated.toolResults?.find(({ tool }) => tool === "compute_route")?.result;
@@ -148,6 +166,12 @@ planRouter.post("/", async (request, response) => {
       } : null,
     });
   } catch (error) {
+    if (error?.code === "PLANNING_TIMEOUT") {
+      return response.status(504).json({
+        error: "Planning timeout",
+        message: "Planning exceeded the 10-second server deadline.",
+      });
+    }
     return response.status(502).json({
       error: "Planning failed",
       message: error instanceof Error ? error.message : "Unknown planning error",

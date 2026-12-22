@@ -60,7 +60,7 @@ function App() {
     }
 
     const controller = new AbortController()
-    const timeoutId = window.setTimeout(() => controller.abort(), 10000)
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000)
 
     try {
       const response = await fetch('http://localhost:3001/api/plan', {
@@ -78,15 +78,13 @@ function App() {
       setPlan(data)
       setPlanStatus('ready')
       sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
-    } catch (error) {
+    } catch {
       setPlan(null)
       setPlanStatus('error')
       setManualAddress(requestText)
       setManualMode(true)
       setConfirmationMessage(
-        error instanceof Error && error.message
-          ? `AI planning failed: ${error.message}. Enter a destination address manually.`
-          : 'AI planning timed out or failed. Enter a destination address manually.',
+        'The AI planning response did not arrive within the frontend wait limit; the server may still be processing. Enter a destination address manually.',
       )
     } finally {
       window.clearTimeout(timeoutId)
