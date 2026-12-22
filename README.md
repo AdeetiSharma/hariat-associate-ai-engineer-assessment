@@ -62,10 +62,10 @@ Current acceptance coverage:
 
 ## AI tools and my role
 
-**Tools:** Copilot was used for scaffolding, boilerplate, code generation,
-code review, learning concepts, design review, and interview preparation.
-Gemini is the runtime model inside the application, not an AI coding tool for
-this repository.
+**Tools:** GitHub Copilot  was used for scaffolding,
+boilerplate, code generation review. Claude (chat) was used for
+learning concepts, design review, documentation review. Gemini is the runtime model inside the application,
+not an AI coding tool for this repository.
 
 **What I designed:** I designed the application architecture and user flow,
 chose the Gemini/tool allow-list approach, maps/provider adapters,
@@ -324,9 +324,7 @@ application. There is no implemented retention policy or scheduled purge.
   Reserved: evaluation trace/quality events; not populated by runtime or the
   current scripted evaluation runner.
 
-Retention: no automatic retention period is implemented. Trip deletion
-cascades its stops; there is no current purge for users, sessions,
-preferences, or evaluation events.
+Retention: user-controlled, trips are kept until the user deletes them; no automatic purge (a production version would add a time-based purge).
 
 ## AI orchestration
 

@@ -195,35 +195,55 @@ The following are design notes, not implemented capabilities.
 submit the same text payload to `POST /api/plan`; the existing orchestrator,
 tool registry, and maps/model adapters would remain the server-side boundary,
 with provider-specific speech adapters only if live transcription is added.
+Design requirement: support barge-in and turn detection, confirm consequential
+changes before applying them, provide a touch alternative, and avoid voice
+flows that encourage phone use while driving.
 
 **D — Memory/personalization:** a future session or authenticated identity
 could read/write the reserved `preferences` table and translate selected
 preferences into request context before the orchestrator call. It would plug
 in behind an adapter or policy service and must not bypass tool validation,
 but the table and identity/session links are not implemented in runtime flows.
+Design requirement: users could inspect, edit, and delete preferences, session
+context would remain separate from long-term preferences, sensitive traits
+would not be inferred, and precise location history would not be retained.
 
 **E — Predictive ETA range:** a prediction adapter could consume route,
 time, and provider/context features and emit a range alongside, not instead
 of, the maps route result. The orchestrator/tool registry could expose it as
 a registered tool or the maps adapter could add an optional prediction field;
 calibration, data sources, and UI behavior are design work.
+Design requirement: show an ETA range or confidence and the main uncertainty
+drivers, and label any simulated dataset as a prototype.
 
 **F — Disruption/simulated closure:** a disruption/closure adapter could
 return structured blocked-segment or delay events to the route tool or a
 registered routing-context tool. The route adapters/orchestrator would need
 explicit evidence handling and UI disclosure; no closure provider or
 simulation is implemented.
+Design requirement: show the evidence source and expected impact, and clearly
+separate verified provider data from simulated data.
 
 **G — Vision:** an image-analysis adapter could inspect a user/road image and
 produce validated textual observations, which the orchestrator could consider
 as untrusted tool results. Upload/storage, model policy, consent, and the
 tool-registry contract are not implemented.
+Design requirement: treat image results as uncertain, ask for confirmation,
+and never override map data or road rules.
 
 **H — Retrieval:** a retrieval adapter could search approved documents or
 knowledge sources and return cited, validated passages for tool/evidence
 context. It would be registered in the tool registry and subject to the same
 allow-list/Zod/evidence checks; it would not grant the model arbitrary
 repository or network access.
+Design requirement: cite sources in the UI, abstain when evidence is missing
+or stale, and treat retrieved text as untrusted.
+
+**B (rest) — Unsupported route constraints:** stop order, maximum detour,
+opening hours, and route trade-offs would be design extensions requiring
+multi-leg routing through the maps adapter, with deterministic scoring and
+constraints enforced outside the model; this design would never use LLM
+arithmetic.
 
 **I — Trace logging with redaction:** a trace service could emit correlation-
 identified prompt-version, tool, adapter, timing, and error events. It should
