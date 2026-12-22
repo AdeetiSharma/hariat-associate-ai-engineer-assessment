@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { buildSuccessfulPlanResponse, withDeadline } from "./planRoutes.js";
+import {
+  buildSuccessfulPlanResponse,
+  requestedFeasibilityCalculation,
+  withDeadline,
+} from "./planRoutes.js";
+
+describe("feasibility request detection", () => {
+  it("does not request feasibility for an ordinary destination", () => {
+    expect(requestedFeasibilityCalculation("Take me to Avalon Mall")).toBe(false);
+  });
+
+  it("requests feasibility for deadline and stop constraints", () => {
+    expect(requestedFeasibilityCalculation("Take me to Avalon Mall by 5pm")).toBe(true);
+    expect(requestedFeasibilityCalculation("Stop at a pharmacy on the way")).toBe(true);
+  });
+
+  it("recognizes extracted constraints as feasibility requests", () => {
+    expect(requestedFeasibilityCalculation("Take me to Avalon Mall", {
+      deadlineMinutesFromNow: 30,
+      stops: [],
+    })).toBe(true);
+    expect(requestedFeasibilityCalculation("Take me to Avalon Mall", {
+      deadlineMinutesFromNow: null,
+      stops: [{ type: "coffee", priority: "prefer" }],
+    })).toBe(true);
+  });
+});
 
 describe("plan overall deadline", () => {
   it("resolves before deadline", async () => {
