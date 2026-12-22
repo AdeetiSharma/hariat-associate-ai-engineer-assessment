@@ -134,4 +134,24 @@ describe("deadline feasibility", () => {
     });
     expect(result.preferredStopsToConsiderDropping).not.toContain("pharmacy");
   });
+
+  it("returns unavailable for invalid now", () => {
+    const result = checkMultiStopLowerBound({
+      now: "not-a-date",
+      deadline: "2026-12-21T15:00:00Z",
+      routeDurationMinutes: 20,
+      stops: [{ type: "gas", priority: "prefer" }],
+    });
+    expect(result.status).toBe("FEASIBILITY_UNAVAILABLE");
+  });
+
+  it("returns unavailable for invalid deadline", () => {
+    const result = checkMultiStopLowerBound({
+      now,
+      deadline: "not-a-date",
+      routeDurationMinutes: 20,
+      stops: [{ type: "gas", priority: "prefer" }],
+    });
+    expect(result.status).toBe("FEASIBILITY_UNAVAILABLE");
+  });
 });

@@ -24,6 +24,9 @@ export function checkMultiStopLowerBound({
 
   const nowTime = toTimestamp(now);
   const deadlineTime = toTimestamp(deadline);
+  if (!Number.isFinite(nowTime) || !Number.isFinite(deadlineTime)) {
+    return { status: "FEASIBILITY_UNAVAILABLE", reason: "Missing or invalid now/deadline." };
+  }
   const unknownStops = [];
   const stopDetails = stops.map((stop) => {
     const type = typeof stop === "string" ? stop : stop.type;
@@ -107,7 +110,7 @@ export function checkMultiStopLowerBound({
 
 function toTimestamp(value) {
   const timestamp = value instanceof Date ? value.getTime() : new Date(value).getTime();
-  if (!Number.isFinite(timestamp)) throw new TypeError("Invalid date");
+  if (!Number.isFinite(timestamp)) return null;
   return timestamp;
 }
 
@@ -137,6 +140,9 @@ export function checkDeadlineFeasibility({
   const totalMinutes = routeDurationMinutes + stopMinutes + bufferMinutes;
   const nowTime = toTimestamp(now);
   const deadlineTime = toTimestamp(deadline);
+  if (!Number.isFinite(nowTime) || !Number.isFinite(deadlineTime)) {
+    throw new TypeError("Invalid date");
+  }
   const arrivalTime = nowTime + totalMinutes * 60 * 1000;
   const minutesOver = Math.ceil((arrivalTime - deadlineTime) / 60000);
   const feasible = minutesOver <= 0;

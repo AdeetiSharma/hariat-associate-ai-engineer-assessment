@@ -488,7 +488,6 @@ function App() {
               <h3>Constraint check unavailable</h3>
               {plan.constraintNote && <p>{plan.constraintNote}</p>}
               {plan.feasibilityUnavailable && <p>Feasibility could not be calculated from available inputs.</p>}
-              {plan.multiStopLimitation && <p>{plan.multiStopLimitation}</p>}
               {plan.unknownStops?.length > 0 && (
                 <p>Unknown stop types with no duration: {plan.unknownStops.join(', ')}.</p>
               )}

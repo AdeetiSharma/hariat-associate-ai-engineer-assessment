@@ -80,6 +80,44 @@ async function extractConstraints(model, text) {
   return { ...constraints, note: deadlineNote };
 }
 
+export function buildSuccessfulPlanResponse({
+  orchestrated,
+  constraints,
+  feasibility,
+  feasibilityUnavailable,
+  unknownStops,
+  constraintNote,
+  geocode,
+  route,
+  timestamp,
+}) {
+  return {
+    type: orchestrated.type,
+    plan: orchestrated.plan,
+    constraints,
+    feasibility,
+    feasibilityUnavailable,
+    unknownStops,
+    constraintNote,
+    destination: geocode ? {
+      name: geocode.name,
+      coordinates: {
+        latitude: geocode.latitude,
+        longitude: geocode.longitude,
+      },
+      source: geocode.source,
+      timestamp,
+    } : null,
+    route: route ? {
+      distanceMeters: route.distanceMeters,
+      durationSeconds: route.durationSeconds,
+      geometry: route.geometry,
+      source: route.source,
+      timestamp,
+    } : null,
+  };
+}
+
 planRouter.post("/", async (request, response) => {
   const parsed = planRequestSchema.safeParse(request.body);
   if (!parsed.success) {
@@ -150,32 +188,17 @@ planRouter.post("/", async (request, response) => {
       feasibilityUnavailable = true;
     }
 
-    return response.json({
-      type: orchestrated.type,
-      plan: orchestrated.plan,
+    return response.json(buildSuccessfulPlanResponse({
+      orchestrated,
       constraints,
       feasibility,
       feasibilityUnavailable,
-      multiStopLimitation,
       unknownStops,
       constraintNote: constraints?.note ?? null,
-      destination: geocode ? {
-        name: geocode.name,
-        coordinates: {
-          latitude: geocode.latitude,
-          longitude: geocode.longitude,
-        },
-        source: geocode.source,
-        timestamp,
-      } : null,
-      route: route ? {
-        distanceMeters: route.distanceMeters,
-        durationSeconds: route.durationSeconds,
-        geometry: route.geometry,
-        source: route.source,
-        timestamp,
-      } : null,
-    });
+      geocode,
+      route,
+      timestamp,
+    }));
   } catch (error) {
     if (error?.code === "PLANNING_TIMEOUT") {
       return response.status(504).json({
