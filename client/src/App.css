@@ -112,6 +112,18 @@
   color: #b91c1c;
 }
 
+.constraint-result {
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.constraint-result h3 {
+  margin-top: 0;
+}
+
 .demo-controls {
   display: flex;
   align-items: center;
