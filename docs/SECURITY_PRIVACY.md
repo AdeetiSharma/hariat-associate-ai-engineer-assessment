@@ -59,6 +59,23 @@ Users, sessions, preferences, and evaluation events are reserved tables/schema
 areas rather than implemented identity/preference/evaluation storage in the
 current trip flow.
 
+The application/database owner role used by the Docker/local development setup
+is not a least-privilege application role. Runtime SQL should not assume
+database-owner separation or be described as least-privilege until narrower
+roles and grants are implemented and verified.
+
+No centralized prompt registry, approval workflow, audit history, or rollback
+system is implemented. Source prompt constants and `/api/plan`
+`promptVersion` metadata provide limited version identification, not complete
+prompt version governance.
+
+No browser end-to-end test suite or trace logging/redaction system is
+implemented.
+
+Capability B constraints are limited to deadlines and must/prefer stop
+priorities. Stop order, detour limits, budget, accessibility, opening hours,
+and route trade-offs are not supported constraint types.
+
 ## Precise location
 
 Browser location is used in React state for live navigation/recalculation and

@@ -325,3 +325,5 @@ Live model tests and real-provider verification should not be reported as
 successful unless separately executed and evidenced. Harness latency and
 `$0 (fake model)` cost labels are not production performance or Gemini cost
 claims.
+Browser end-to-end tests are not implemented, and trace logging for
+cross-browser prompt/tool/API inspection is not implemented.

@@ -190,6 +190,144 @@ are fake-model/fixture evaluations and must not be read as live-model evidence.
   explicitly limited)
 - Provider/model outage (manual address fallback should be available)
 
+## REST API
+
+The API has no authentication and assumes a single local/application user.
+Clients should not expose it as a public unauthenticated service. Validation
+errors generally use `400 {"error":"Invalid request","details":[...]}`.
+
+### `POST /api/plan`
+
+Request:
+
+```json
+{"text":"Take me to Avalon Mall","origin":{"latitude":47.561377,"longitude":-52.754352}}
+```
+
+Example response:
+
+```json
+{
+  "type":"plan",
+  "promptVersion":{"planner":"planner.v1","extraction":"extract.v1"},
+  "plan":{"summary":"Travel to Avalon Mall","steps":["Travel to Avalon Mall"]},
+  "constraints":{"deadlineMinutesFromNow":null,"destination":"Avalon Mall","stops":[]},
+  "feasibility":null,
+  "feasibilityUnavailable":false,
+  "unknownStops":[],
+  "constraintNote":null,
+  "destination":{"name":"Avalon Mall","coordinates":{"latitude":47.5605,"longitude":-52.7126},"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"},
+  "route":{"distanceMeters":3859.8,"durationSeconds":384.7,"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"}
+}
+```
+
+`/api/plan` can return `question` JSON instead of a plan, or `400` for invalid
+input, `504` for a planning deadline, or `502` for planning failure.
+
+### `POST /api/maps/geocode`
+
+Request: `{"text":"Avalon Mall"}`
+
+Response:
+
+```json
+{"source":"Simulated (Avalon fixture replay)","name":"Avalon Mall","latitude":47.5605,"longitude":-52.7126,"providerPlaceId":"simulated-avalon-fixture"}
+```
+
+Mock misses return `404 {"error":"NOT_FOUND","message":"No mock place fixture matched this destination."}`.
+
+### `POST /api/maps/nearby`
+
+Request: `{"latitude":47.56,"longitude":-52.71,"category":"gas","radiusMeters":2000}`
+
+Response:
+
+```json
+{"source":"Simulated","places":[{"name":"Simulated gas","latitude":47.57,"longitude":-52.70,"providerPlaceId":"simulated-nearby-1"}]}
+```
+
+### `POST /api/maps/route`
+
+Request:
+
+```json
+{"coordinates":[[-52.754352,47.561377],[-52.7126,47.5605]],"profile":"driving-car"}
+```
+
+Response:
+
+```json
+{"source":"Simulated","distanceMeters":3859.8,"durationSeconds":384.7,"geometry":{"type":"LineString","coordinates":[[-52.754352,47.561377],[-52.7126,47.5605]]}}
+```
+
+### `POST /api/trips`
+
+Requires `Idempotency-Key`. Request:
+
+```json
+{"requestText":"Take me to Avalon Mall","destination":{"name":"Avalon Mall","latitude":47.5605,"longitude":-52.7126},"route":{"distanceMeters":3859.8,"durationSeconds":384.7}}
+```
+
+Response:
+
+```json
+{"trip":{"id":"00000000-0000-0000-0000-000000000001","status":"confirmed","request_text":"Take me to Avalon Mall","route_distance_meters":3859.8,"route_duration_seconds":384.7,"route_geometry":null,"created_at":"2026-01-01T12:00:00.000Z","stops":[]},"idempotentReplay":false}
+```
+
+Missing `Idempotency-Key` or invalid trip JSON returns `400`; database/save
+failures generally return `500`.
+
+### `GET /api/trips`
+
+Example response:
+
+```json
+{"trips":[{"id":"00000000-0000-0000-0000-000000000001","status":"confirmed","request_text":"Take me to Avalon Mall","route_distance_meters":3859.8,"route_duration_seconds":384.7,"route_geometry":null,"created_at":"2026-01-01T12:00:00.000Z","stops":[]}]}
+```
+
+### `DELETE /api/trips/:id`
+
+Returns `204` with no response body on success; `404 {"error":"Trip not found"}`
+when absent.
+
+### `GET /health`
+
+Response: `{"status":"ok"}`
+
+### `GET /health/database`
+
+Successful response: `{"status":"ok","database":"connected"}`
+
+Database failure: `503 {"status":"error","database":"unreachable"}`
+
+## Database schema
+
+The schema reserves identity/session/evaluation areas for future work; only
+trip-confirmation and destination-stop persistence are used by the current
+application. There is no implemented retention policy or scheduled purge.
+
+- **users:** `id`, `created_at`. Reserved: authentication and owner identity;
+  not used by the current trip flow.
+- **sessions:** `id`, `user_id`, `created_at`. Reserved: short-lived session
+  context; not used by the application.
+- **trips:** `id`, `user_id`, `session_id`, `status`, `idempotency_key`,
+  `request_text`, route distance/duration, reserved `route_geometry`,
+  `created_at`. Used: request/status/idempotency/distance/duration/timestamps;
+  reserved/not used: owner/session links and route geometry.
+- **stops:** `id`, `trip_id`, `position`, `place_name`,
+  `provider_place_id`, latitude/longitude. Used for destination persistence;
+  provider-place ID is currently not populated.
+- **preferences:** `id`, `user_id`, `key`, `value`, unique `(user_id,key)`.
+  Reserved: persisted personalization; not read or written by the current
+  application.
+- **eval_events:** `id`, `trip_id`, `event_type`, `payload`, `created_at`.
+  Reserved: evaluation trace/quality events; not populated by runtime or the
+  current scripted evaluation runner.
+
+Retention: no automatic retention period is implemented. Trip deletion
+cascades its stops; there is no current purge for users, sessions,
+preferences, or evaluation events.
+
 ## AI orchestration
 
 The constraint-extraction model call and the trip-orchestration model call are
@@ -202,6 +340,8 @@ feeds tool results back to the model. The complete planning request has a
 ## Known limitations
 
 - No authentication or trip ownership is implemented.
+- Database access uses the application/database owner setup rather than a
+  documented least-privilege role.
 - CORS is not restricted to a specific production origin.
 - `/api/plan` has IP rate limiting; other APIs do not have equivalent
   documented rate-limit policy.
@@ -221,6 +361,14 @@ feeds tool results back to the model. The complete planning request has a
 - Browser end-to-end tests are not implemented; the current UI coverage is
   build/lint validation plus API/server and scripted harness tests.
 - Trace logging for end-to-end prompt/tool/API inspection is not implemented.
+- A centralized prompt versioning, approval, audit, and rollback system is not
+  implemented; source constants and response `promptVersion` metadata provide
+  limited version identification only.
+- No trace logging/redaction system or browser end-to-end test suite is
+  implemented.
+- Capability B currently supports deadline, and mandatory/preferred stop
+  constraints; it does not support stop order, detour limits, budget,
+  accessibility, opening hours, or route trade-offs.
 - The prompt-injection demo is limited; it is not comprehensive or
   production-grade security.
 - Confirmed trip persistence intentionally omits precise origin and route

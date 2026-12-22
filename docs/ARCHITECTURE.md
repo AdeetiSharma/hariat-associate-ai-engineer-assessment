@@ -186,3 +186,48 @@ nearby place search, unsupported multi-leg feasibility, no authentication/trip
 ownership, permissive CORS defaults, limited other-API rate limiting,
 prompt-injection resistance limited to a demonstrated scenario, and the fact
 that browser cancellation may not stop server work.
+
+## Design for remaining capabilities
+
+The following are design notes, not implemented capabilities.
+
+**C — Voice:** a browser voice-capture UI would convert speech to text and
+submit the same text payload to `POST /api/plan`; the existing orchestrator,
+tool registry, and maps/model adapters would remain the server-side boundary,
+with provider-specific speech adapters only if live transcription is added.
+
+**D — Memory/personalization:** a future session or authenticated identity
+could read/write the reserved `preferences` table and translate selected
+preferences into request context before the orchestrator call. It would plug
+in behind an adapter or policy service and must not bypass tool validation,
+but the table and identity/session links are not implemented in runtime flows.
+
+**E — Predictive ETA range:** a prediction adapter could consume route,
+time, and provider/context features and emit a range alongside, not instead
+of, the maps route result. The orchestrator/tool registry could expose it as
+a registered tool or the maps adapter could add an optional prediction field;
+calibration, data sources, and UI behavior are design work.
+
+**F — Disruption/simulated closure:** a disruption/closure adapter could
+return structured blocked-segment or delay events to the route tool or a
+registered routing-context tool. The route adapters/orchestrator would need
+explicit evidence handling and UI disclosure; no closure provider or
+simulation is implemented.
+
+**G — Vision:** an image-analysis adapter could inspect a user/road image and
+produce validated textual observations, which the orchestrator could consider
+as untrusted tool results. Upload/storage, model policy, consent, and the
+tool-registry contract are not implemented.
+
+**H — Retrieval:** a retrieval adapter could search approved documents or
+knowledge sources and return cited, validated passages for tool/evidence
+context. It would be registered in the tool registry and subject to the same
+allow-list/Zod/evidence checks; it would not grant the model arbitrary
+repository or network access.
+
+**I — Trace logging with redaction:** a trace service could emit correlation-
+identified prompt-version, tool, adapter, timing, and error events. It should
+default to redacting credentials, precise location, user text, and provider
+payloads unless a reviewed opt-in policy allows fields; storage/access
+controls and redaction tests would be required. This is design only; no trace
+logging or trace redaction system is implemented.
