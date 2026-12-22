@@ -140,7 +140,7 @@ describe("POST /api/plan API", () => {
     expect(body.type).toBe("plan");
     expect(body.route).toBeTruthy();
     expect(body.promptVersion).toEqual({
-      planner: "planner.v1",
+      planner: "planner.v2",
       extraction: "extract.v1",
     });
   });
@@ -152,7 +152,7 @@ describe("POST /api/plan API", () => {
     expect(body.type).toBe("question");
     expect(body.question).toMatch(/mall/i);
     expect(body.promptVersion).toEqual({
-      planner: "planner.v1",
+      planner: "planner.v2",
       extraction: "extract.v1",
     });
   });

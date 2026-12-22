@@ -91,6 +91,11 @@ provider smoke checks. I have not verified every live provider/model path.
   expected the wrong directions response shape for the `/geojson` endpoint.
   I updated it to parse `FeatureCollection.features[0].properties.summary` and
   `geometry`, with a focused adapter test.
+- Live geocoding returned 'Avalon Street' as the first result for
+  'Avalon Mall'. Gemini noticed the mismatch and asked for confirmation instead
+  of planning to the wrong place. The fix was deterministic: the ORS adapter now
+  prefers an exact name match among provider candidates, falling back to the
+  first result. Lesson: the model can flag bad evidence, but code must fix it.
 
 Decisions and trade-offs are recorded in [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -211,7 +216,7 @@ Example response:
 ```json
 {
   "type":"plan",
-  "promptVersion":{"planner":"planner.v1","extraction":"extract.v1"},
+  "promptVersion":{"planner":"planner.v2","extraction":"extract.v1"},
   "plan":{"summary":"Travel to Avalon Mall","steps":["Travel to Avalon Mall"]},
   "constraints":{"deadlineMinutesFromNow":null,"destination":"Avalon Mall","stops":[]},
   "feasibility":null,

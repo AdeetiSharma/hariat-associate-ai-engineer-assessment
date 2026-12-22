@@ -181,6 +181,12 @@ point defaulting to St. John's (47.5615, -52.7126). The live adapter is not a
 general international geocoder, and geocoding correctness outside Newfoundland
 or Canada is not established.
 
+Live geocoding returned 'Avalon Street' as the first result for
+'Avalon Mall'. Gemini noticed the mismatch and asked for confirmation instead
+of planning to the wrong place. The fix was deterministic: the ORS adapter now
+prefers an exact name match among provider candidates, falling back to the
+first result. Lesson: the model can flag bad evidence, but code must fix it.
+
 ## Deterministic deadline feasibility
 
 ### Context
@@ -333,3 +339,8 @@ successful unless separately executed and evidenced. Harness latency and
 claims.
 Browser end-to-end tests are not implemented, and trace logging for
 cross-browser prompt/tool/API inspection is not implemented.
+
+Prompt versions: planner.v1 -> planner.v2 because the model asked for an origin
+the server already had. Planner v2 makes known-origin handling explicit,
+including never asking for the starting location and leaving deadline/stop
+checks deterministic.

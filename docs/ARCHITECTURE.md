@@ -15,7 +15,7 @@ flowchart TB
   subgraph S["Express server (trusted: all decisions and checks)"]
     API["REST API<br/>/api/plan · /api/trips · /api/maps"]
     EX["Constraint extraction<br/>prompt extract.v1"]
-    ORCH["Orchestrator loop<br/>prompt planner.v1 · max 6 steps · 2 retries"]
+    ORCH["Orchestrator loop<br/>prompt planner.v2 · max 6 steps · 2 retries"]
     VAL["Allow-list + Zod checks<br/>arguments in · results out"]
     TOOLS["Tool registry<br/>geocode_place · search_nearby_places · compute_route"]
     FEAS["Deadline feasibility<br/>plain code, no AI"]
