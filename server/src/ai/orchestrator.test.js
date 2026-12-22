@@ -151,4 +151,50 @@ describe("trip orchestrator", () => {
       runTripOrchestrator({ text: "Take me to Avalon Mall", model, registry: incompleteRegistry }),
     ).rejects.toThrow(/Invalid result|Orchestrator stopped|failed after/);
   });
+
+  it("does not add route geometry coordinates to model transcripts", async () => {
+    const prompts = [];
+    const geometryCoordinates = [[-52.7126, 47.5605], [-52.71, 47.56]];
+    const compactRegistry = createToolRegistry({
+      mapsAdapter: {
+        ...mockMapsAdapter,
+        computeRoute: async () => ({
+          source: "HeiGIT OpenRouteService",
+          distanceMeters: 1234,
+          durationSeconds: 567,
+          geometry: { type: "LineString", coordinates: geometryCoordinates },
+        }),
+      },
+    });
+    const model = {
+      async generate({ prompt }) {
+        prompts.push(prompt);
+        if (prompts.length === 1) {
+          return {
+            text: JSON.stringify({
+              type: "tool_call",
+              tool: "geocode_place",
+              arguments: { text: "Avalon Mall" },
+            }),
+          };
+        }
+        return {
+          text: JSON.stringify({
+            type: "plan",
+            plan: { summary: "Go to Avalon Mall", steps: ["Avalon Mall"] },
+          }),
+        };
+      },
+    };
+
+    await runTripOrchestrator({
+      text: "Take me to Avalon Mall",
+      model,
+      registry: compactRegistry,
+      origin: { latitude: 47.5605, longitude: -52.7126 },
+    });
+
+    expect(prompts.join("\n")).not.toContain("geometry");
+    expect(prompts.join("\n")).not.toContain(JSON.stringify(geometryCoordinates));
+  });
 });

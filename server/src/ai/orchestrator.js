@@ -62,6 +62,40 @@ function extractJson(text) {
   return JSON.parse(cleaned);
 }
 
+function summarizeToolResult(tool, result) {
+  if (tool === "compute_route") {
+    const pointCount = Array.isArray(result.geometry?.coordinates)
+      ? result.geometry.coordinates.length
+      : 0;
+    return {
+      source: result.source,
+      distanceMeters: result.distanceMeters,
+      durationSeconds: result.durationSeconds,
+      pointCount,
+    };
+  }
+  if (tool === "geocode_place") {
+    return {
+      name: result.name,
+      latitude: result.latitude,
+      longitude: result.longitude,
+      source: result.source,
+    };
+  }
+  if (tool === "search_nearby_places") {
+    return {
+      source: result.source,
+      places: (result.places ?? []).slice(0, 5).map((place) => ({
+        name: place.name,
+        latitude: place.latitude,
+        longitude: place.longitude,
+        source: result.source,
+      })),
+    };
+  }
+  return result;
+}
+
 function isAmbiguousPlace(text) {
   const normalized = text.trim().toLowerCase().replace(/[?.!]$/, "");
   return /^(?:the |a )?(mall|gas station|coffee shop|pharmacy)$/.test(normalized);
@@ -146,7 +180,7 @@ export async function runTripOrchestrator({
       }
 
       const result = await registry.execute(proposal.tool, parsedArgs.data);
-      transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(result)}`;
+      transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(summarizeToolResult(proposal.tool, result))}`;
       toolRetries.delete(proposal.tool);
       hasSuccessfulTool = true;
       toolResults.push({ tool: proposal.tool, args: parsedArgs.data, result });
@@ -164,7 +198,7 @@ export async function runTripOrchestrator({
             profile: "driving-car",
           });
           toolResults.push({ tool: "compute_route", result: route });
-          transcript += `\nTool compute_route result: ${JSON.stringify(route)}`;
+          transcript += `\nTool compute_route result: ${JSON.stringify(summarizeToolResult("compute_route", route))}`;
         } catch (routeError) {
           const retries = (toolRetries.get("compute_route") ?? 0) + 1;
           toolRetries.set("compute_route", retries);

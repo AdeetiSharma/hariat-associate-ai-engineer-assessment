@@ -175,6 +175,12 @@ the mock. Nearby-place live search is not implemented in the live maps
 adapter. Mock/fixture and scripted evaluations do not verify live provider
 behavior or current provider availability.
 
+This application is scoped to Newfoundland/Canada. Live Pelias geocoding is
+always constrained to `boundary.country=CAN` and uses a configurable map-focus
+point defaulting to St. John's (47.5615, -52.7126). The live adapter is not a
+general international geocoder, and geocoding correctness outside Newfoundland
+or Canada is not established.
+
 ## Deterministic deadline feasibility
 
 ### Context

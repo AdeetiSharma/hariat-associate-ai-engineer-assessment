@@ -148,6 +148,8 @@ Runtime variables for `server/.env`:
 - `ORS_API_KEY`: HeiGIT/ORS key for the live maps adapter.
 - `ORS_API_BASE_URL`: shared HeiGIT API root; default
   `https://api.heigit.org`.
+- `MAPS_FOCUS_LAT` / `MAPS_FOCUS_LON`: live geocoding focus point; defaults
+  to St. John's, Newfoundland (47.5615, -52.7126).
 - `MAPS_PROVIDER`: `mock` or `ors`. Mock is the default and uses configured
   Avalon fixtures and clearly labelled simulated results. `ors` selects the
   live HeiGIT/ORS implementation.
@@ -356,6 +358,8 @@ feeds tool results back to the model. The complete planning request has a
   route flow. It is not a multi-leg router.
 - Live Gemini and live provider behavior are not established by fake-model
   evaluations.
+- Live geocoding is scoped to Newfoundland/Canada: Pelias requests are always
+  constrained to Canada and a configurable St. John's-area focus point.
 - Browser end-to-end tests are not implemented; the current UI coverage is
   build/lint validation plus API/server and scripted harness tests.
 - Trace logging for end-to-end prompt/tool/API inspection is not implemented.

@@ -3,11 +3,17 @@ import { orsMapsAdapter } from "./ors.js";
 
 describe("ORS maps adapter", () => {
   const originalApiKey = process.env.ORS_API_KEY;
+  const originalFocusLat = process.env.MAPS_FOCUS_LAT;
+  const originalFocusLon = process.env.MAPS_FOCUS_LON;
 
   afterEach(() => {
     vi.restoreAllMocks();
     if (originalApiKey === undefined) delete process.env.ORS_API_KEY;
     else process.env.ORS_API_KEY = originalApiKey;
+    if (originalFocusLat === undefined) delete process.env.MAPS_FOCUS_LAT;
+    else process.env.MAPS_FOCUS_LAT = originalFocusLat;
+    if (originalFocusLon === undefined) delete process.env.MAPS_FOCUS_LON;
+    else process.env.MAPS_FOCUS_LON = originalFocusLon;
   });
 
   it("converts a GeoJSON directions response to the adapter DTO", async () => {
@@ -36,5 +42,27 @@ describe("ORS maps adapter", () => {
       durationSeconds: 567,
       geometry: { type: "LineString", coordinates: [[1, 2], [3, 4]] },
     });
+  });
+
+  it("always scopes geocoding to Canada and uses the configured focus point", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    process.env.MAPS_FOCUS_LAT = "48.1";
+    process.env.MAPS_FOCUS_LON = "-53.2";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        features: [{
+          geometry: { coordinates: [-52.7126, 47.5605] },
+          properties: { label: "Avalon Mall", gid: "test-place" },
+        }],
+      }),
+    });
+
+    await orsMapsAdapter.geocodePlace("Avalon Mall");
+
+    const url = new URL(fetchSpy.mock.calls[0][0].toString());
+    expect(url.searchParams.get("boundary.country")).toBe("CAN");
+    expect(url.searchParams.get("focus.point.lat")).toBe("48.1");
+    expect(url.searchParams.get("focus.point.lon")).toBe("-53.2");
   });
 });

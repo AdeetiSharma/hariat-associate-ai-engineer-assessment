@@ -1,6 +1,13 @@
 import { assertMapsAdapter } from "./mapsAdapter.js";
 
 const ORS_API_ROOT = process.env.ORS_API_BASE_URL ?? "https://api.heigit.org";
+const DEFAULT_FOCUS_LAT = 47.5615;
+const DEFAULT_FOCUS_LON = -52.7126;
+
+function configuredNumber(name, fallback) {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) ? value : fallback;
+}
 
 function requireApiKey() {
   if (!process.env.ORS_API_KEY) {
@@ -15,9 +22,9 @@ export const orsMapsAdapter = {
     const apiKey = requireApiKey();
     const url = new URL(`${ORS_API_ROOT}/pelias/v1/search`);
     url.searchParams.set("text", text);
-    if (/canada|newfoundland|\bnl\b|st\.?\s*john'?s/i.test(text)) {
-      url.searchParams.set("boundary.country", "CAN");
-    }
+    url.searchParams.set("boundary.country", "CAN");
+    url.searchParams.set("focus.point.lat", String(configuredNumber("MAPS_FOCUS_LAT", DEFAULT_FOCUS_LAT)));
+    url.searchParams.set("focus.point.lon", String(configuredNumber("MAPS_FOCUS_LON", DEFAULT_FOCUS_LON)));
 
     const response = await fetch(url, {
       headers: {
