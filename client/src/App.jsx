@@ -502,6 +502,40 @@ function App() {
               </>
             )}
           </dl>
+          {plan.feasibility && (
+            <section className="constraint-result" aria-live="polite">
+              <h3>{plan.feasibility.feasible ? 'Deadline feasible' : 'Deadline infeasible'}</h3>
+              {plan.feasibility.feasible ? (
+                <p>
+                  {Math.max(0, plan.feasibility.minutesSpare ?? 0)} spare minutes.
+                </p>
+              ) : (
+                <p>{plan.feasibility.minutesOver} minutes over the deadline.</p>
+              )}
+              <dl>
+                <dt>Route driving</dt>
+                <dd>{plan.route ? Math.ceil(plan.route.durationSeconds / 60) : 'Unavailable'} min</dd>
+                <dt>Stop time</dt>
+                <dd>
+                  {plan.feasibility.stopDetails
+                    ?.reduce((total, stop) => total + stop.minutes, 0) ?? 0} min
+                </dd>
+                <dt>Buffer</dt>
+                <dd>5 min</dd>
+                <dt>Total</dt>
+                <dd>{plan.feasibility.totalMinutes} min</dd>
+              </dl>
+              {plan.feasibility.alternatives?.length > 0 && (
+                <p>Suggested first drop: {plan.feasibility.alternatives[0]}</p>
+              )}
+              {plan.constraints?.stops?.length > 0 && (
+                <p>
+                  Stops: {plan.constraints.stops.map((stop) => `${stop.type} (${stop.priority})`).join(', ')}.
+                  {' '}Nearby places: <strong>Simulated</strong> in mock/demo mode.
+                </p>
+              )}
+            </section>
+          )}
           <button type="button" onClick={confirmPlan} disabled={confirming}>
             {confirming ? 'Saving...' : 'Confirm'}
           </button>

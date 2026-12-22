@@ -47,6 +47,7 @@ export function checkDeadlineFeasibility({
     arrivalTime: new Date(arrivalTime).toISOString(),
     deadlineTime: new Date(deadlineTime).toISOString(),
     minutesOver: feasible ? 0 : minutesOver,
+    minutesSpare: feasible ? Math.floor((deadlineTime - arrivalTime) / 60000) : 0,
     stopDetails,
     alternatives: feasible
       ? []

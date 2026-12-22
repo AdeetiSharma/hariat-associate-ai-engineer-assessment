@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createGeminiAdapter } from "../ai/gemini.js";
 import { runTripOrchestrator } from "../ai/orchestrator.js";
 import { createToolRegistry } from "../ai/tools/index.js";
+import { checkDeadlineFeasibility } from "../planning/deadlineFeasibility.js";
 
 export const planRouter = express.Router();
 
@@ -14,6 +15,34 @@ const planRequestSchema = z.object({
   }).optional(),
 });
 
+const constraintsSchema = z.object({
+  deadlineMinutesFromNow: z.number().positive().nullable(),
+  destination: z.string().trim().min(1).nullable(),
+  stops: z.array(z.object({
+    type: z.string().trim().min(1),
+    priority: z.enum(["must", "prefer"]),
+  })),
+});
+
+function extractJson(text) {
+  return JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+}
+
+async function extractConstraints(model, text) {
+  const response = await model.generate({
+    prompt: [
+      "Extract trip constraints as one JSON object only.",
+      "Use this shape:",
+      '{"deadlineMinutesFromNow":20,"destination":"Avalon Mall","stops":[{"type":"gas","priority":"must"},{"type":"pharmacy","priority":"prefer"}]}',
+      "If no relative deadline is present, use null.",
+      "Use stop types from gas, pharmacy, coffee.",
+      "Unless the request says must, need, required, or mandatory, classify every stop as prefer.",
+      `User request: ${text}`,
+    ].join("\n"),
+  });
+  return constraintsSchema.parse(extractJson(response.text));
+}
+
 planRouter.post("/", async (request, response) => {
   const parsed = planRequestSchema.safeParse(request.body);
   if (!parsed.success) {
@@ -21,9 +50,17 @@ planRouter.post("/", async (request, response) => {
   }
 
   try {
+    const model = createGeminiAdapter();
+    let constraints = null;
+    try {
+      constraints = await extractConstraints(model, parsed.data.text);
+    } catch {
+      constraints = null;
+    }
+
     const orchestrated = await runTripOrchestrator({
       text: parsed.data.text,
-      model: createGeminiAdapter(),
+      model,
       registry: createToolRegistry(),
       origin: parsed.data.origin,
     });
@@ -39,9 +76,24 @@ planRouter.post("/", async (request, response) => {
       });
     }
 
+    let feasibility = null;
+    if (constraints?.deadlineMinutesFromNow && route) {
+      const now = new Date();
+      const deadline = new Date(now.getTime() + constraints.deadlineMinutesFromNow * 60000);
+      feasibility = checkDeadlineFeasibility({
+        now,
+        deadline,
+        routeDurationMinutes: route.durationSeconds / 60,
+        stops: constraints.stops,
+        bufferMinutes: 5,
+      });
+    }
+
     return response.json({
       type: orchestrated.type,
       plan: orchestrated.plan,
+      constraints,
+      feasibility,
       destination: geocode ? {
         name: geocode.name,
         coordinates: {

@@ -39,6 +39,7 @@ function buildPrompt(text, transcript) {
     "You are a trip-planning assistant. Propose at most one next action.",
     "Allowed tools:",
     '- geocode_place: {"text":"specific place name"}',
+    '- search_nearby_places: {"latitude":47.56,"longitude":-52.71,"category":"gas"}',
     '- compute_route: {"coordinates":[[longitude,latitude],[longitude,latitude]],"profile":"driving-car"}',
     "Return only one JSON object:",
     'tool call: {"type":"tool_call","tool":"geocode_place","arguments":{"text":"..."}}',
