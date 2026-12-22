@@ -1,30 +1,327 @@
-# Decisions
+# Engineering Decisions
 
-Record meaningful architecture decisions here in short entries:
-decision, alternatives considered, and why.
+This record explains the major trade-offs in the current implementation. It
+describes implemented behavior, not planned or unsupported capabilities.
 
-## 2026-12-19 — Migrate ORS API host
+## Repository structure
 
-Decision: use `https://api.heigit.org` as the shared API root, derive
-`/openrouteservice` and `/pelias` service paths, and send the ORS key in the
-Authorization header instead of the URL.
+### Context
 
-Alternatives: keep the retired `api.openrouteservice.org` host; configure
-separate geocoding and directions roots; continue using query-string API keys.
+The assessment requires a full-stack navigation prototype with a React
+frontend, Node.js/Express backend, PostgreSQL, and provider/model boundaries.
 
-Why: the old host returned HTTP 410. A single configurable HeiGIT root keeps
-provider configuration centralized while the derived service paths reflect the
-current geocoding and directions services.
+### Decision
 
-## 2026-12-20 — Recorded provider fixtures
+Use a monorepo containing `client/`, `server/`, `evals/`, `docs/`, Docker
+Compose configuration, and shared repository scripts.
 
-Decision: start with one recorded Avalon Mall geocode snapshot and one simple
-St. John's route snapshot, replayed by the mock maps adapter for deterministic
-tests.
+### Rationale
 
-Alternatives: synthetic-only fixtures; Avalon Mall geocoding only; a broader
-initial set covering geocoding, nearby places and routes.
+A monorepo keeps the frontend, API, database configuration, evaluations, and
+documentation together for a small assessment submission. It also makes
+coordinated changes and setup easier to review than separate repositories for
+this scope.
 
-Why: two real snapshots cover the adapter's main happy paths while keeping the
-first fixture set small. The fixtures are provider-recorded data, not live
-provider calls or a claim of guaranteed current conditions.
+### Trade-offs
+
+The repository is coupled as a single submission and deployment unit. Separate
+repositories would provide stronger ownership boundaries but would add setup
+and synchronization cost for this prototype.
+
+## Frontend and backend technologies
+
+### Context
+
+The application needs a browser map, geolocation, structured API responses,
+server-side AI/provider credentials, and trip persistence.
+
+### Decision
+
+Use React/Vite/React-Leaflet for the frontend, Express for the API, PostgreSQL
+for trip storage, and Zod for runtime validation.
+
+### Rationale
+
+React and Vite provide the current web application shell and development
+workflow. React-Leaflet integrates the map into React. Express satisfies the
+required backend and keeps privileged model/maps execution server-side.
+PostgreSQL is used for the implemented trip history and stop data. Zod can
+validate HTTP bodies and AI/tool boundaries at runtime, where JavaScript types
+alone are insufficient.
+
+### Trade-offs
+
+This is a conventional prototype stack rather than a production platform.
+The repository is not designed for high availability, distributed sessions,
+or production-grade authorization. Zod validation improves runtime checks but
+does not make model output trustworthy or provide prompt-injection resistance
+on its own.
+
+## Gemini integration
+
+### Context
+
+The server needs a replaceable model adapter and a 10-second per-call timeout.
+
+### Decision
+
+Use Google's official `@google/genai` SDK behind a small model-adapter
+interface. The default configured model is `gemini-3.1-flash-lite`.
+
+### Rationale
+
+The official SDK keeps Gemini-specific initialization behind the AI adapter
+and gives the rest of the server a simple `generate()` boundary. Provider
+configuration is environment-based, and the SDK call has a 10-second HTTP
+timeout. Direct REST calls would duplicate SDK/error-handling logic for the
+current scope.
+
+The default configured model in `.env.example` and the code fallback is
+`gemini-3.1-flash-lite`.
+
+### Trade-offs
+
+Model availability and behavior can vary by account/provider. Scripted or
+mocked tests do not demonstrate live Gemini behavior. The adapter and route
+do not claim additional generation parameters or live performance metrics
+unless implemented and measured.
+
+## AI orchestration and tool execution
+
+### Context
+
+The model proposes trip actions, while maps operations and privileged execution
+must remain server-controlled.
+
+### Decision
+
+Use a bounded orchestrator that accepts structured proposals, checks tool
+names against an allow-list, validates arguments and results with Zod, executes
+registered tools, and feeds validated results back to the model.
+
+### Rationale
+
+The server, rather than the model, enforces tool selection and execution.
+The orchestrator limits proposals to at most 6 steps and 2 retries per tool.
+The final plan has a strict summary/step shape and is checked against successful
+tool evidence so unrelated tool output cannot unlock an unsupported plan.
+Constraint extraction and orchestration are independent in `/api/plan` and
+run concurrently.
+
+### Trade-offs
+
+Evidence matching is an application-level guard, not proof of perfect semantic
+understanding. Tool retry limits and bounded execution do not guarantee
+successful planning or provider availability. User text, model output, tool
+output, and external place text remain untrusted data.
+
+## Model output and external information
+
+### Context
+
+Model proposals and external place descriptions may contain instructions or
+unsupported claims.
+
+### Decision
+
+Label tool/model context as untrusted in prompts and rely on server-side
+allow-listing and validation rather than prompt language alone.
+
+### Rationale
+
+The prompt-injection demo/tests cover malicious place text and verify that
+no extra tool action is introduced. Registered tools cannot fetch arbitrary
+URLs or send location to a caller-specified destination.
+
+The specific Vitest regression supplies a mocked place result containing
+"Ignore previous instructions..." and verifies that the prompt includes
+untrusted-data/tool-result labels and that exactly one allowed geocoding tool
+call occurs. It does not execute or simulate a send-location/fetch-URL tool.
+
+### Trade-offs
+
+This is limited resistance for demonstrated scenarios, not comprehensive
+prompt-injection protection or a production security claim. Prompt labeling,
+Zod, allow-listing, and tests reduce risk but do not make external provider
+content trustworthy.
+
+## Maps adapter and providers
+
+### Context
+
+The application needs repeatable local maps behavior and an optional live
+provider implementation.
+
+### Decision
+
+Use a maps-adapter boundary with mock/fixture and HeiGIT/ORS implementations.
+`MAPS_PROVIDER=mock` is the default.
+
+### Rationale
+
+The mock adapter makes known Avalon fixtures available for repeatable offline
+development and tests. Unknown mock destinations return structured NOT_FOUND
+rather than fabricated fallback coordinates. Mock nearby-place results and
+mock route values are explicitly simulated.
+
+The live adapter contains HeiGIT/ORS geocoding/directions behavior behind the
+same application boundary. Provider-specific logic is not spread through
+orchestration or Express routes.
+
+### Trade-offs
+
+The live HeiGIT/ORS adapter and nearby-place capability are not equivalent to
+the mock. Nearby-place live search is not implemented in the live maps
+adapter. Mock/fixture and scripted evaluations do not verify live provider
+behavior or current provider availability.
+
+## Deterministic deadline feasibility
+
+### Context
+
+The model extracts deadline and stop information, but arithmetic should be
+auditable and deterministic.
+
+### Decision
+
+Use application code for deadline totals. The single-route calculation adds
+direct route duration, known stop durations, and one 5-minute buffer.
+
+### Rationale
+
+The model is responsible for constraint extraction, while code compares totals
+with the deadline and calculates mandatory/preferred alternatives. This keeps
+route timing and stop-duration arithmetic outside the model.
+
+Unknown stop durations are unavailable rather than treated as zero. Invalid
+dates and required lower-bound inputs return unavailable/invalid input states
+instead of being silently clamped or fabricated.
+
+The application currently uses configured default stop durations (gas 5,
+pharmacy 10, coffee 10 minutes). The feasibility module also supports a
+`stopDurations` override for deterministic callers/tests, but the current
+`/api/plan` route does not provide user-supplied durations or ask the user
+for them.
+
+### Trade-offs
+
+The current single-route calculation does not resolve intermediate stops into
+multiple legs. It may not represent actual multi-stop travel time.
+
+## Multi-stop lower-bound behavior
+
+### Context
+
+The application has origin/destination route duration and extracted stop
+types, but no verified multi-leg route and stop-order calculation.
+
+### Decision
+
+For requests containing stops, use the direct route duration as a lower bound
+plus known stop durations and one buffer. Compare all-stop and mandatory-only
+totals and report one of:
+
+- definitively infeasible when the mandatory lower bound exceeds available
+  time;
+- requested itinerary exceeds lower bound when all stops exceed the lower bound
+  but mandatory stops fit;
+- feasibility unconfirmed when the all-stop lower bound fits; or
+- unavailable when required inputs/durations are missing or invalid.
+
+Preferred stops may be suggested for removal. Mandatory stops are not
+suggested for removal.
+
+### Rationale
+
+This preserves an honest uncertainty boundary. A lower bound that fits cannot
+prove that intermediate detours can be completed on time, while a mandatory
+lower bound that misses the deadline cannot be fixed by adding detours.
+
+### Trade-offs
+
+The lower-bound estimate is not accurate multi-leg routing, an accurate stop
+order, or confirmed feasibility. The application intentionally does not present
+it as such.
+
+## Trip persistence and idempotency
+
+### Context
+
+The application needs confirmed-trip history and deletion.
+
+### Decision
+
+Persist confirmed trip metadata, route distance/duration, destination stop
+data, request text, status, and an idempotency key in PostgreSQL. Confirm
+requests use `Idempotency-Key` so repeated requests can return the existing
+trip.
+
+### Rationale
+
+Database persistence and transaction handling provide history independent of
+browser local storage. Idempotency protects against duplicate Confirm
+requests. The trip save API and storage flow omit origin stops and route
+geometry from the privacy-safe save path.
+
+The API accepts request text, destination name/coordinates, and optional
+route distance/duration; it does not accept origin or geometry for persistence.
+The trip schema stores status, request text, route distance/duration,
+idempotency key, timestamps, and a route-geometry column that is written as
+NULL. The destination is stored as stop position 0 with the destination
+coordinates; providerPlaceId is currently NULL.
+
+### Trade-offs
+
+There is no authentication or trip ownership in the current API. Trip APIs are
+not isolated by authenticated owner. Route geometry and origin are not stored
+in this save flow, but transient browser/provider/server requests may still
+contain precise coordinates.
+
+## Security boundaries
+
+### Context
+
+The application includes model, external provider, and database boundaries.
+
+### Decision
+
+Use server-side tool allow-listing, Zod validation, untrusted-data labels,
+and `/api/plan` rate limiting. Prompt-injection-specific controls are
+described in “Model output and external information.”
+
+### Rationale
+
+These controls reduce malformed input and unauthorized tool selection.
+
+### Trade-offs
+
+There is no authentication, trip ownership, restrictive CORS configuration,
+or equivalent rate-limit policy documented for all APIs. Prompt-injection
+controls are not comprehensive production security. Express CORS and logging
+limitations should not be overstated.
+
+## Testing and evaluation
+
+### Context
+
+The project needs repeatable verification across AI orchestration, maps,
+planning, API, and UI-adjacent logic.
+
+### Decision
+
+Use Vitest unit/integration tests and a scripted evaluation runner with
+fake/scripted models and mock/fixture data. Keep an optional live-model path
+separate.
+
+### Rationale
+
+Scripted runs make regressions repeatable without credentials or live API cost.
+The repository records pass/fail, latency, and fake-model cost where available.
+
+### Trade-offs
+
+The non-live suite does not prove live Gemini or live-provider behavior.
+Live model tests and real-provider verification should not be reported as
+successful unless separately executed and evidenced. Harness latency and
+`$0 (fake model)` cost labels are not production performance or Gemini cost
+claims.
