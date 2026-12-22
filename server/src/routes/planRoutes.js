@@ -1,4 +1,5 @@
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { createGeminiAdapter } from "../ai/gemini.js";
 import { runTripOrchestrator } from "../ai/orchestrator.js";
@@ -6,6 +7,16 @@ import { createToolRegistry } from "../ai/tools/index.js";
 import { checkDeadlineFeasibility } from "../planning/deadlineFeasibility.js";
 
 export const planRouter = express.Router();
+
+const planRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many planning requests", retryAfterSeconds: 600 },
+});
+
+planRouter.use(planRateLimit);
 
 const planRequestSchema = z.object({
   text: z.string().trim().min(1),
