@@ -1,68 +1,213 @@
 # Hariat Navigation Platform
 
-## Prerequisites
+An end-to-end navigation assessment prototype that combines natural-language
+trip requests, Gemini orchestration, maps adapters, route display, deadline
+feasibility checks, live/off-route UI behavior, and PostgreSQL trip history.
 
-- Node.js and npm
-- Docker Desktop
-- PostgreSQL can be started through Docker Compose
+## Problem and solution
 
-## Setup
+Users need to describe trips naturally while navigation applications need
+validated places, routes, and deterministic calculations. This project sends
+planning requests to a server-side Gemini adapter, constrains model proposals
+to registered tools, executes maps operations behind a provider adapter, and
+returns structured destination/route data to the React UI.
 
-1. Copy `.env.example` to `.env` and fill in provider keys when available.
-2. Install dependencies:
+The application is a prototype, not a production navigation service. Mock
+provider data and unsupported multi-stop behavior are identified explicitly.
+
+## Actual features
+
+- React/Vite/Leaflet UI with OpenStreetMap tiles.
+- Browser geolocation permission, acquired-location display, and fallback
+  messaging.
+- Live geolocation watch and off-route comparison against the displayed route.
+- Simulated movement controls for demonstrations.
+- Gemini-backed `/api/plan` orchestration with server-side tool allow-listing
+  and Zod validation.
+- Mock fixture geocoding and route replay plus a HeiGIT/ORS adapter.
+- Mock nearby-place search.
+- Deadline feasibility for single route calculations:
+  route time + known stop durations + 5-minute buffer.
+- Feasibility unavailable/multi-stop limitation messages: current requests with
+  intermediate stops are not presented as definitive multi-stop routing.
+- Manual address fallback when AI planning fails or exceeds the UI wait limit.
+- PostgreSQL-confirmed trip history and delete.
+- Idempotent Confirm requests using an `Idempotency-Key`.
+- Basic prompt-injection resistance demonstration and `/api/plan` rate limiting.
+
+## Assessment deliverables and scenarios
+
+Implemented features currently in the repository include:
+
+- natural-language request entry and clarification;
+- Gemini/allow-listed tool orchestration;
+- geocoding, maps route display, ETA/distance, and multi-stop input surfaces;
+- browser location and live/off-route handling;
+- PostgreSQL trip Confirm/history/delete;
+- mock and live maps-adapter paths;
+- deterministic deadline checks and limited constraint UI;
+- prompt-injection demonstration and evaluation suite.
+
+Current acceptance coverage:
+
+- **Ambiguous request:** the app can ask for clarification for ambiguous place
+  terms rather than guessing.
+- **Constraint conflict:** the deadline/constraint UI can show infeasible,
+  spare, and unavailable results. Requests with intermediate stops are
+  explicitly marked multi-stop feasibility unavailable.
+- **Untrusted place content:** the prompt-injection demo/test is designed to
+  keep malicious place text as untrusted data and prevent extra tool actions.
+- **Provider/model outage:** a manual address fallback is shown when planning
+  fails or the frontend wait is reached.
+
+**Personal design, implementation and verification:** the repository owner
+designed the application architecture and user flow, chose the Gemini/tool
+allow-list approach, maps/provider adapters, PostgreSQL trip flow, mock
+fixtures, and constraint/assessment trade-offs. AI-assisted code was reviewed
+and changed as needed. Verification performed in this repository includes
+Vitest server tests, client build/lint, non-live evaluation runs, and selected
+manual/provider smoke checks; not every live provider/model path has been
+executed or verified.
+
+**AI coding tools:** Claude Code (VS Code) and Claude chat were used for
+scaffolding, boilerplate, code review, learning, and design assistance. Gemini
+is the runtime model used by the application.
+
+## Technology stack
+
+- Frontend: React 19, Vite, React-Leaflet, Leaflet.
+- Backend: Node.js, Express 5.
+- Database: PostgreSQL 16 through Docker Compose.
+- AI: official `@google/genai` SDK and Gemini.
+- Validation: Zod.
+- Tests: Vitest.
+- Maps: mock/fixture adapter and HeiGIT/ORS adapter.
+
+## Node.js requirements
+
+Use Node.js 22 or newer. The official Google Gen AI SDK used by the server
+lists Node.js 22+ as a prerequisite. npm is included with Node.js.
+
+## Installation
+
+1. Install Docker Desktop and Node.js 22+.
+2. From the repository root:
 
    ```bash
-   npm install
    npm run install:all
    ```
 
-3. Start PostgreSQL:
+3. Create `server/.env` from the root template:
+
+   ```bash
+   copy .env.example server\.env
+   ```
+
+   PowerShell or another shell can use the equivalent copy command. Fill only
+   the runtime values needed for the selected provider.
+
+4. Start PostgreSQL:
 
    ```bash
    docker compose up -d postgres
    ```
 
-4. Start the app:
+The Docker initialization mounts `server/src/db/schema.sql`. For an existing
+database volume, apply schema changes/migrations manually if initialization
+SQL was not run on initial volume creation.
 
-   ```bash
-   npm run dev
-   ```
+## Environment variables
 
-- Client: `http://localhost:5173`
-- API health: `http://localhost:3001/health`
+Runtime variables for `server/.env`:
 
-## Project Layout
+- `PORT`: Express port; default in code is 3001.
+- `DATABASE_URL`: PostgreSQL connection string.
+- `GEMINI_API_KEY`: Gemini API key. Required for live `/api/plan` model calls.
+- `GEMINI_MODEL`: default in code is `gemini-3.1-flash-lite`.
+- `ORS_API_KEY`: HeiGIT/ORS key for the live maps adapter.
+- `ORS_API_BASE_URL`: shared HeiGIT API root; default
+  `https://api.heigit.org`.
+- `MAPS_PROVIDER`: `mock` or `ors`. Mock is the default and uses configured
+  Avalon fixtures and clearly labelled simulated results. `ors` selects the
+  live HeiGIT/ORS implementation.
 
-- `client/`: React/Vite interface
-- `server/src/ai/`: model orchestration and prompt/tool code
-- `server/src/maps/`: provider adapters
-- `server/src/planning/`: deterministic planning and constraint logic
-- `server/src/db/`: database schema and queries
-- `evals/`: evaluation cases and runner
-- `docs/`: architecture, decisions, and security/privacy notes
+The repository should contain placeholders, not usable secrets. `server/.env`
+is ignored. Provider keys must not be committed.
 
-The initial scaffold is conventional setup. Core orchestrator, planning, validation,
-and provider implementations are intentionally left for guided implementation.
+## Running the application
 
-## AI tools used and my role
+Start backend and frontend:
 
-**Tools:** Claude Code (VS Code) for scaffolding, boilerplate and code
-generation; Claude (chat) for learning concepts, design review and interview
-preparation. Gemini is the runtime model inside the app.
+```bash
+npm run dev
+```
 
-**What I designed:** the overall architecture, the "AI suggests, code decides"
-principle, tool allow-list, constraint rules (must vs prefer), fallback
-behaviour, and the evaluation cases.
+- Frontend: http://localhost:5173
+- Backend: http://localhost:3001
+- Health: http://localhost:3001/health
+- Database health: http://localhost:3001/health/database
 
-**How I worked:** Claude Code generated code from my design; I reviewed every
-change, asked for explanations of anything unclear, and made my own
-modifications. Decisions and alternatives are recorded in
+Run tests and lint/build:
+
+```bash
+npm test
+npm run eval
+npm run build --prefix client
+npm run lint --prefix client
+```
+
+`npm run eval -- --live` includes live Gemini cases for clear/ambiguous
+requests only when explicitly requested; routine results in this repository
+are fake-model/fixture evaluations and must not be read as live-model evidence.
+
+## Example scenarios
+
+- “Take me to Avalon Mall”
+- “Take me to the mall” (should request clarification)
+- “Visit gas, pharmacy and coffee, and arrive at Avalon Mall in 20 minutes”
+  (constraint extraction and feasibility UI; multi-stop routing remains
+  explicitly limited)
+- Provider/model outage (manual address fallback should be available)
+
+## AI orchestration
+
+The constraint-extraction model call and the trip-orchestration model call are
+independent and are started together. The orchestrator proposes structured
+tool calls. The server checks the allow-list, validates arguments/results with
+Zod, executes through the selected maps adapter, validates tool output, and
+feeds tool results back to the model. The complete planning request has a
+10-second server deadline; the current frontend wait limit is 12 seconds.
+
+## Known limitations
+
+- No authentication or trip ownership is implemented.
+- CORS is not restricted to a specific production origin.
+- `/api/plan` has IP rate limiting; other APIs do not have equivalent
+  documented rate-limit policy.
+- Mock geocoding succeeds only for configured fixtures; unknown mock places
+  return NOT_FOUND.
+- Nearby-place mock results are simulated.
+- Intermediate-stop/multi-stop feasibility is not supported: stops are not
+  resolved and routed as separate legs, so the API/UI mark feasibility
+  unavailable instead of presenting it as definitive. This is a limitation,
+  not a supported multi-stop route calculation.
+- The current route adapter supports the implemented single origin/destination
+  route flow. It is not a multi-leg router.
+- Live Gemini and live provider behavior are not established by fake-model
+  evaluations.
+- The prompt-injection demo is limited; it is not comprehensive or
+  production-grade security.
+- Confirmed trip persistence intentionally omits precise origin and route
+  geometry.
+
+## AI tools and ownership
+
+**Tools:** Claude Code (VS Code) and Claude were used for scaffolding,
+boilerplate, code review, learning concepts, design review, and interview
+preparation. Gemini is the runtime model inside the application, not an AI
+coding tool for this repository.
+
+The repository owner designed the architecture and project decisions, reviewed
+AI-generated changes, requested corrections, and made project choices.
+Where relevant, decisions and trade-offs are recorded in
 [docs/DECISIONS.md](docs/DECISIONS.md).
-
-**What I verified:** ran build, lint and tests after each step; tested the
-location, fallback and outage paths by hand.
-
-**Where AI got it wrong:** AI-generated maps-adapter code used the outdated
-`api.openrouteservice.org` host. The provider migration was identified from
-HTTP 410 responses, and the adapter was updated to the current HeiGIT host and
-Authorization-header authentication.

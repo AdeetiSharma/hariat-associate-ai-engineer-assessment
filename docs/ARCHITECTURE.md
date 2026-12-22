@@ -1,5 +1,183 @@
 # Architecture
 
-Add the system diagram, data flow, trust boundaries, model/provider configuration,
-prompt strategy, schemas, tool definitions, parameters, latency/cost observations,
-and known weaknesses here.
+## System overview
+
+The React client provides request entry, geolocation, Leaflet map display,
+constraint information, Confirm, and trip history. The Express server owns
+model calls, tool execution, maps-provider adapters, trip APIs, and PostgreSQL
+access.
+
+```mermaid
+flowchart LR
+  subgraph Browser[Browser trust boundary]
+    U[Browser user] --> C[React/Vite/Leaflet]
+  end
+  subgraph Server[Application server trust boundary]
+    C -->|POST /api/plan| E[Express]
+    C -->|POST /api/trips| E
+    E --> X[Constraint extraction call]
+    E --> O[Trip orchestrator call]
+    O --> R[Tool registry]
+    R --> M[Maps adapter factory]
+    R --> TR[Validated tool result]
+    TR --> E
+    E --> DB[(PostgreSQL)]
+  end
+  subgraph ThirdParty[Third-party trust boundary]
+    X --> G[Gemini]
+    O --> G
+    M --> MOCK[Mock fixtures]
+    M --> ORS[HeiGIT/ORS]
+  end
+  E --> C
+```
+
+The model and its output are untrusted. Server-side allow-listing and Zod
+validation are required before tool arguments/results are accepted; a model
+proposal is not privileged code or authorization.
+
+## Request flow
+
+1. The frontend sends natural-language text and, optionally, browser origin
+   coordinates to `POST /api/plan`.
+2. Constraint extraction sends a separate Gemini request for deadline,
+   destination, and stop constraints. Its user text is wrapped as untrusted
+   data.
+3. The orchestrator sends a separate Gemini request. The model proposes a
+   structured tool call, clarification, or plan.
+4. The server checks the proposal against the allow-list, validates arguments,
+   executes a registered tool, validates the result, and feeds tool output back
+   to the model.
+5. The route builds a structured response containing plan, destination, route,
+   constraint metadata, unavailable notes, and/or an unknown-stop limitation.
+6. A 10-second overall server deadline bounds the extraction/orchestration
+   work. The frontend currently uses a 12-second `AbortController` wait limit.
+   Aborting the browser request does not prove that server-side processing
+   stopped.
+
+Constraint extraction and orchestration are independent in the current route:
+they are started concurrently. Constraint extraction is not consumed by
+`runTripOrchestrator`.
+
+## Model and prompt configuration
+
+The default configured model is `gemini-3.1-flash-lite`
+(`GEMINI_MODEL=gemini-3.1-flash-lite` in `.env.example`). The model adapter
+uses the SDK's 10-second per-call HTTP timeout. The repository does not claim
+additional parameters unless explicitly set in code; this adapter only sets
+the model, contents, and HTTP timeout.
+
+The prompt strategy uses separate extraction and orchestration calls. Extraction
+asks Gemini for JSON constraints and wraps user text as untrusted data.
+Orchestration asks for JSON tool call/question/plan and wraps prior tool
+results/place data in an untrusted-data block.
+
+Tool schemas are Zod runtime schemas. Representative tool arguments/results:
+
+- `geocode_place`: `{ text: string }`; adapter result contains source/name,
+  latitude/longitude, and providerPlaceId.
+- `search_nearby_places`: latitude, longitude, optional category/radius;
+  adapter result contains source and places.
+- `compute_route`: at least two coordinate pairs and optional profile; result
+  contains source/distance/duration/geometry.
+
+The final plan schema requires a non-empty summary and at least one non-empty
+step, plus evidence from successful tool outputs.
+
+## Timeout and retry policy
+
+- Server overall planning deadline: 10 seconds.
+- Gemini adapter per-call SDK timeout: 10 seconds.
+- Frontend wait: 12 seconds in the current `AbortController` implementation;
+  the requested 10-second frontend target is not the implemented value.
+- Orchestrator: maximum 6 steps.
+- Tool retry limit: maximum 2 retries per tool.
+
+Retries and timeouts are not cancellation guarantees.
+
+## Responsibility boundaries
+
+### Orchestrator
+
+`server/src/ai/orchestrator.js` controls model proposals and loop limits. It:
+
+- allows at most 6 steps and 2 retries per tool;
+- rejects unknown tools;
+- validates proposal JSON;
+- asks for clarification for ambiguous place terms;
+- executes allowed tools;
+- validates tool arguments/results;
+- requires tool evidence before accepting a final plan;
+- prevents one tool call's failure from being counted as another tool's retry.
+
+The final plan schema requires a non-empty summary and at least one non-empty
+step. Evidence checks prevent unrelated tool output from unlocking the final
+plan.
+
+### Deterministic constraint layer
+
+`server/src/planning/deadlineFeasibility.js` performs deadline arithmetic. Its
+current single-route calculation adds route duration, known stop durations,
+and a 5-minute buffer. The model is not expected to perform arithmetic.
+
+Intermediate stops are currently not resolved/routed as separate legs. The
+API/UI therefore mark intermediate-stop feasibility unavailable instead of
+presenting an optimistic multi-stop result as definitive.
+
+## Tool validation
+
+Tool definitions have Zod argument and result schemas. The registry:
+
+- contains `geocode_place`, `search_nearby_places`, and `compute_route`;
+- rejects names outside the allow-list;
+- validates arguments before execution;
+- validates adapter output before returning it.
+
+The orchestrator also validates proposal structure and final plan shape.
+
+## Maps and real/mock components
+
+`server/src/maps/mapsAdapter.js` defines the adapter contract.
+
+- `mock.js` returns fixture-backed Avalon geocoding and route replay where
+  configured. Unknown mock geocoding destinations return structured NOT_FOUND.
+  Other mock values are simulated.
+- `ors.js` contains the HeiGIT/ORS live geocoding/directions implementation.
+  Nearby-place search is not implemented there.
+- `index.js` selects mock or ORS using `MAPS_PROVIDER`, defaulting to mock.
+
+Mock and live calls are provider adapter concerns, not arbitrary Express tool
+execution.
+
+## Persistence and route calculations
+
+PostgreSQL stores confirmed trip metadata, route distance/duration, idempotency
+key, request text, and destination stop(s). Route geometry is reserved/unused
+and trip confirmation does not persist origin or route geometry. Browser origin
+location is not retained in trip history by this save flow.
+
+The UI can route an origin/destination pair and display live/recalculated route
+geometry. It does not currently implement verified multi-leg intermediate-stop
+routing.
+
+## Frontend behavior
+
+- Geolocation is requested in the browser.
+- Route/off-route checks compare the current point to the displayed route.
+- A demo position and demo off-route readings can be used for recording.
+- `/api/plan` failure or timeout can expose a manual address fallback.
+- Confirm saves through `/api/trips` and history supports delete.
+
+## Measured latency/cost and known weaknesses
+
+Only repository-run measurements should be reported. The evaluation runner
+records harness latency and labels fake-model cost as `$0 (fake model)`; those
+numbers are not production latency or Gemini cost observations. No live Gemini
+model run and no live-provider verification are claimed unless separately
+executed and recorded.
+
+Known weaknesses include incomplete live-provider verification, mock-only
+nearby place search, unsupported multi-leg feasibility, no authentication/trip
+ownership, permissive CORS defaults, limited other-API rate limiting,
+prompt-injection resistance limited to a demonstrated scenario, and the fact
+that browser cancellation may not stop server work.
