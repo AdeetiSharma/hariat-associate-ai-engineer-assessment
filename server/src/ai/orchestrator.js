@@ -13,13 +13,43 @@ const questionSchema = z.object({
 
 const planSchema = z.object({
   type: z.literal("plan"),
-  plan: z.unknown(),
+  plan: z.object({
+    summary: z.string().trim().min(1),
+    steps: z.array(z.string().trim().min(1)).min(1),
+  }),
 });
 
 const proposalSchema = z.union([toolCallSchema, questionSchema, planSchema]);
 
 export const MAX_ORCHESTRATOR_STEPS = 6;
 export const MAX_TOOL_RETRIES = 2;
+
+function planHasEvidence(plan, toolResults) {
+  const planText = `${plan.summary} ${plan.steps.join(" ")}`.toLowerCase();
+  if (toolResults.length === 0) return false;
+
+  const geocode = toolResults.find(({ tool }) => tool === "geocode_place");
+  if (geocode) {
+    const candidates = [
+      geocode.result.name,
+      geocode.args?.text,
+    ].filter((candidate) => typeof candidate === "string");
+    const supported = candidates.some((candidate) =>
+      candidate.toLowerCase().split(/[\s,]+/).some((token) => token.length >= 4 && planText.includes(token)),
+    );
+    if (!supported) return false;
+  }
+
+  const searchedPlaces = toolResults.find(({ tool }) => tool === "search_nearby_places");
+  if (searchedPlaces) {
+    const placeSupported = searchedPlaces.result.places.some((place) =>
+      planText.includes(place.name.toLower()),
+    );
+    if (!placeSupported) return false;
+  }
+
+  return true;
+}
 
 function extractJson(text) {
   const cleaned = text
@@ -95,6 +125,10 @@ export async function runTripOrchestrator({
         transcript += "\nA plan cannot be returned until at least one tool succeeds. Call an allowed tool first.";
         continue;
       }
+      if (!planHasEvidence(proposal.plan, toolResults)) {
+        transcript += "\nThe proposed plan is not supported by successful tool outputs. Return a supported plan or clarification.";
+        continue;
+      }
       return {
         type: "plan",
         plan: proposal.plan,
@@ -123,7 +157,7 @@ export async function runTripOrchestrator({
       transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(result)}`;
       toolRetries.delete(proposal.tool);
       hasSuccessfulTool = true;
-      toolResults.push({ tool: proposal.tool, result });
+      toolResults.push({ tool: proposal.tool, args: parsedArgs.data, result });
 
       if (proposal.tool === "geocode_place" &&
           origin &&

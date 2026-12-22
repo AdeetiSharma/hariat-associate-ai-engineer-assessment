@@ -35,6 +35,14 @@ function findAvalonFeature(text) {
   ) ?? null;
 }
 
+export class MockMapsNotFoundError extends Error {
+  constructor(query) {
+    super(`Mock destination not found: ${query}`);
+    this.name = "MockMapsNotFoundError";
+    this.code = "NOT_FOUND";
+  }
+}
+
 export const mockMapsAdapter = {
   async geocodePlace(text) {
     const fixtureFeature = findAvalonFeature(text);
@@ -49,13 +57,7 @@ export const mockMapsAdapter = {
       };
     }
 
-    return {
-      source: SIMULATED_SOURCE,
-      name: `Simulated result for ${text}`,
-      latitude: 47.5605,
-      longitude: -52.7126,
-      providerPlaceId: `simulated:${text.toLowerCase().replace(/\s+/g, "-")}`,
-    };
+    throw new MockMapsNotFoundError(text);
   },
 
   async searchNearbyPlaces({ latitude, longitude, category }) {

@@ -116,4 +116,39 @@ describe("trip orchestrator", () => {
 
     expect(result.plan.summary).toBe("Verified plan");
   });
+
+  it("rejects a plan unsupported by successful destination evidence", async () => {
+    const model = fakeModel([
+      {
+        type: "tool_call",
+        tool: "geocode_place",
+        arguments: { text: "Avalon Mall" },
+      },
+      {
+        type: "plan",
+        plan: { summary: "Go to Paris", steps: ["Paris"] },
+      },
+    ]);
+
+    await expect(
+      runTripOrchestrator({ text: "Take me to Avalon Mall", model, registry }),
+    ).rejects.toThrow("Orchestrator stopped");
+  });
+
+  it("rejects incomplete tool results before unlocking a plan", async () => {
+    const incompleteRegistry = createToolRegistry({
+      mapsAdapter: {
+        ...mockMapsAdapter,
+        geocodePlace: async () => ({ source: "Simulated", name: "Avalon Mall" }),
+      },
+    });
+    const model = fakeModel([
+      { type: "tool_call", tool: "geocode_place", arguments: { text: "Avalon Mall" } },
+      { type: "plan", plan: { summary: "Go to Avalon Mall", steps: ["Avalon Mall"] } },
+    ]);
+
+    await expect(
+      runTripOrchestrator({ text: "Take me to Avalon Mall", model, registry: incompleteRegistry }),
+    ).rejects.toThrow(/Invalid result|Orchestrator stopped|failed after/);
+  });
 });

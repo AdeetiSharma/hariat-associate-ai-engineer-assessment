@@ -44,6 +44,12 @@ mapsRouter.post("/geocode", async (request, response) => {
   try {
     response.json(await adapter().geocodePlace(input.text));
   } catch (error) {
+    if (error?.code === "NOT_FOUND") {
+      return response.status(404).json({
+        error: "NOT_FOUND",
+        message: "No mock place fixture matched this destination.",
+      });
+    }
     response.status(502).json({
       error: "Maps geocoding request failed",
       message: error instanceof Error ? error.message : "Unknown provider error",

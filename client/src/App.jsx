@@ -78,12 +78,16 @@ function App() {
       setPlan(data)
       setPlanStatus('ready')
       sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
-    } catch {
+    } catch (error) {
       setPlan(null)
       setPlanStatus('error')
       setManualAddress(requestText)
       setManualMode(true)
-      setConfirmationMessage('AI planning timed out or failed. Enter a destination address manually.')
+      setConfirmationMessage(
+        error instanceof Error && error.message
+          ? `AI planning failed: ${error.message}. Enter a destination address manually.`
+          : 'AI planning timed out or failed. Enter a destination address manually.',
+      )
     } finally {
       window.clearTimeout(timeoutId)
     }

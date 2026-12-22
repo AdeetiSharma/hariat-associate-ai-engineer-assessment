@@ -9,6 +9,11 @@ describe("mock maps adapter", () => {
     expect(result.name).toContain("Avalon Mall");
   });
 
+  it("returns NOT_FOUND for an unknown destination", async () => {
+    await expect(mockMapsAdapter.geocodePlace("Unknown Nowhere"))
+      .rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   it("returns a recorded fixture route for at least two coordinates", async () => {
     const coordinates = [
       [-52.754352, 47.561377],
