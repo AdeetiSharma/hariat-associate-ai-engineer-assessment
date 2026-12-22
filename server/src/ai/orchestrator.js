@@ -102,12 +102,7 @@ export async function runTripOrchestrator({
       };
     }
 
-    let tool;
-    try {
-      tool = registry.get(proposal.tool);
-    } catch (error) {
-      throw error;
-    }
+    const tool = registry.get(proposal.tool);
 
     try {
       if (proposal.tool === "geocode_place" &&
@@ -134,15 +129,24 @@ export async function runTripOrchestrator({
           origin &&
           Number.isFinite(origin.latitude) &&
           Number.isFinite(origin.longitude)) {
-        const route = await registry.execute("compute_route", {
-          coordinates: [
-            [origin.longitude, origin.latitude],
-            [result.longitude, result.latitude],
-          ],
-          profile: "driving-car",
-        });
-        toolResults.push({ tool: "compute_route", result: route });
-        transcript += `\nTool compute_route result: ${JSON.stringify(route)}`;
+        try {
+          const route = await registry.execute("compute_route", {
+            coordinates: [
+              [origin.longitude, origin.latitude],
+              [result.longitude, result.latitude],
+            ],
+            profile: "driving-car",
+          });
+          toolResults.push({ tool: "compute_route", result: route });
+          transcript += `\nTool compute_route result: ${JSON.stringify(route)}`;
+        } catch (routeError) {
+          const retries = (toolRetries.get("compute_route") ?? 0) + 1;
+          toolRetries.set("compute_route", retries);
+          transcript += `\nTool compute_route failed: ${routeError instanceof Error ? routeError.message : "unknown error"}`;
+          if (retries > maxRetries) {
+            transcript += `\nTool compute_route failed after ${maxRetries} retries`;
+          }
+        }
       }
     } catch (error) {
       const retries = (toolRetries.get(proposal.tool) ?? 0) + 1;

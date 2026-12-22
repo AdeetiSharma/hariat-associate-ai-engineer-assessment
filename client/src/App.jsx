@@ -1,71 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleMarker, MapContainer, Polyline, TileLayer, useMap } from 'react-leaflet'
+import { distanceFromRouteMeters } from './routeDistance.js'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
 const DEFAULT_CENTER = [47.5605, -52.7126]
-
-const EARTH_RADIUS_METERS = 6371000
-
-function toRadians(degrees) {
-  return degrees * (Math.PI / 180)
-}
-
-function haversineMeters([latitudeA, longitudeA], [latitudeB, longitudeB]) {
-  const latitudeDelta = toRadians(latitudeB - latitudeA)
-  const longitudeDelta = toRadians(longitudeB - longitudeA)
-  const a =
-    Math.sin(latitudeDelta / 2) ** 2 +
-    Math.cos(toRadians(latitudeA)) *
-      Math.cos(toRadians(latitudeB)) *
-      Math.sin(longitudeDelta / 2) ** 2
-  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(a))
-}
-
-function pointToSegmentDistanceMeters(point, segmentStart, segmentEnd) {
-  const latitude = point[0]
-  const longitudeScale = Math.cos(toRadians(latitude))
-  const toXY = ([segmentLatitude, segmentLongitude]) => [
-    segmentLongitude * longitudeScale * 111320,
-    segmentLatitude * 111320,
-  ]
-  const [pointX, pointY] = toXY(point)
-  const [startX, startY] = toXY(segmentStart)
-  const [endX, endY] = toXY(segmentEnd)
-  const segmentX = endX - startX
-  const segmentY = endY - startY
-  const segmentLengthSquared = segmentX ** 2 + segmentY ** 2
-  if (segmentLengthSquared === 0) return haversineMeters(point, segmentStart)
-
-  const projection = Math.max(
-    0,
-    Math.min(
-      1,
-      ((pointX - startX) * segmentX + (pointY - startY) * segmentY) /
-        segmentLengthSquared,
-    ),
-  )
-  const projectedPoint = [
-    (startY + projection * segmentY) / 111320,
-    (startX + projection * segmentX) / (111320 * longitudeScale),
-  ]
-  return haversineMeters(point, projectedPoint)
-}
-
-function distanceFromRouteMeters(point, routeCoordinates) {
-  if (!Array.isArray(routeCoordinates) || routeCoordinates.length < 2) return null
-
-  let closestDistance = Infinity
-  for (let index = 1; index < routeCoordinates.length; index += 1) {
-    const segmentStart = [routeCoordinates[index - 1][1], routeCoordinates[index - 1][0]]
-    const segmentEnd = [routeCoordinates[index][1], routeCoordinates[index][0]]
-    closestDistance = Math.min(
-      closestDistance,
-      pointToSegmentDistanceMeters(point, segmentStart, segmentEnd),
-    )
-  }
-  return closestDistance
-}
 
 function RecenterMap({ center }) {
   const map = useMap()
@@ -533,6 +472,16 @@ function App() {
                   Stops: {plan.constraints.stops.map((stop) => `${stop.type} (${stop.priority})`).join(', ')}.
                   {' '}Nearby places: <strong>Simulated</strong> in mock/demo mode.
                 </p>
+              )}
+            </section>
+          )}
+          {(plan.feasibilityUnavailable || plan.unknownStops?.length > 0 || plan.constraintNote) && (
+            <section className="constraint-result" aria-live="polite">
+              <h3>Constraint check unavailable</h3>
+              {plan.constraintNote && <p>{plan.constraintNote}</p>}
+              {plan.feasibilityUnavailable && <p>Feasibility could not be calculated from available inputs.</p>}
+              {plan.unknownStops?.length > 0 && (
+                <p>Unknown stop types with no duration: {plan.unknownStops.join(', ')}.</p>
               )}
             </section>
           )}

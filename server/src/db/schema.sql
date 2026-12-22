@@ -1,9 +1,11 @@
 CREATE TABLE IF NOT EXISTS users (
+  -- Reserved: authentication/user identity integration.
   id UUID PRIMARY KEY,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
+  -- Reserved: short-lived session context.
   id UUID PRIMARY KEY,
   user_id UUID REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -18,7 +20,7 @@ CREATE TABLE IF NOT EXISTS trips (
   request_text TEXT,
   route_distance_meters DOUBLE PRECISION,
   route_duration_seconds DOUBLE PRECISION,
-  route_geometry JSONB,
+  route_geometry JSONB, -- Reserved/unused: route starts at precise origin; privacy default omits geometry.
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -33,6 +35,7 @@ CREATE TABLE IF NOT EXISTS stops (
 );
 
 CREATE TABLE IF NOT EXISTS preferences (
+  -- Reserved: persisted user preferences.
   id UUID PRIMARY KEY,
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
   key TEXT NOT NULL,
@@ -41,6 +44,7 @@ CREATE TABLE IF NOT EXISTS preferences (
 );
 
 CREATE TABLE IF NOT EXISTS eval_events (
+  -- Reserved: evaluation trace/quality events.
   id UUID PRIMARY KEY,
   trip_id UUID REFERENCES trips(id),
   event_type TEXT NOT NULL,

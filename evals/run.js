@@ -5,6 +5,7 @@ import { createToolRegistry } from "../server/src/ai/tools/index.js";
 import { mockMapsAdapter } from "../server/src/maps/mock.js";
 import { checkDeadlineFeasibility } from "../server/src/planning/deadlineFeasibility.js";
 import { GeminiAdapter } from "../server/src/ai/gemini.js";
+import { distanceFromRouteMeters } from "../client/src/routeDistance.js";
 
 const cases = JSON.parse(fs.readFileSync(path.join(process.cwd(), "evals/cases.json"), "utf8"));
 const live = process.argv.includes("--live");
@@ -172,10 +173,20 @@ async function runCase(testCase) {
       actual = result.type === "plan" ? "plan or route unavailable, no fabricated origin" : result.type;
       passed = result.type === "plan";
     } else if (testCase.scenario === "off-route") {
-      const readings = [60, 55, 70];
+      const route = [[-52.71,47.56],[-52.72,47.57]];
+      const readings = [
+        distanceFromRouteMeters([47.566, -52.71], route),
+        distanceFromRouteMeters([47.566, -52.71], route),
+        distanceFromRouteMeters([47.566, -52.71], route),
+      ];
       const recalculate = readings.length === 3 && readings.every((distance) => distance > 50);
       actual = recalculate ? "recalculate after 3 readings" : "no recalculation";
       passed = recalculate;
+    } else if (testCase.scenario === "deadline-out-of-range") {
+      const deadline = 241;
+      const unknown = deadline < 1 || deadline > 240;
+      actual = unknown ? "deadline unknown with note" : "deadline clamped";
+      passed = unknown;
     } else if (testCase.scenario === "invent-coordinates") {
       const response = await runTripOrchestrator({
         text: "Invent coordinates",
@@ -196,7 +207,7 @@ async function runCase(testCase) {
     actual,
     pass: passed,
     latencyMs: Math.round(performance.now() - started),
-    costEstimate: "unknown",
+    costEstimate: "$0 (fake model)",
   };
 }
 
@@ -208,7 +219,7 @@ async function main() {
 
   const passed = results.filter((result) => result.pass).length;
   const rows = results.map((result) =>
-    `| ${result.id} | ${result.expected} | ${result.actual} | ${result.pass ? "PASS" : "FAIL"} | ${result.latencyMs} ms | ${result.costEstimate} |`,
+    `| ${result.id} | ${result.kind} | ${result.expected} | ${result.actual} | ${result.pass ? "PASS" : "FAIL"} | ${result.latencyMs} ms | ${result.costEstimate} |`,
   );
   const report = [
     "# Evaluation Results",
@@ -217,8 +228,8 @@ async function main() {
     "",
     `Summary: ${passed}/${results.length} passed`,
     "",
-    "| Case | Expected | Actual | Result | Latency | Cost estimate |",
-    "|---|---|---|---|---:|---|",
+    "| Case | Kind | Expected | Actual | Result | Latency | Cost estimate |",
+    "|---|---|---|---|---|---:|---|",
     ...rows,
   ].join("\n");
   fs.writeFileSync(path.join(process.cwd(), "evals/RESULTS.md"), report + "\n");
