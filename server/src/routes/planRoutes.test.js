@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getMultiStopLimitation, withDeadline } from "./planRoutes.js";
+import { withDeadline } from "./planRoutes.js";
 
 describe("plan overall deadline", () => {
   it("resolves before deadline", async () => {
@@ -10,10 +10,5 @@ describe("plan overall deadline", () => {
     await expect(
       withDeadline(new Promise((resolve) => setTimeout(resolve, 50)), 5),
     ).rejects.toMatchObject({ code: "PLANNING_TIMEOUT" });
-  });
-
-  it("marks intermediate stops as unsupported multi-stop feasibility", () => {
-    expect(getMultiStopLimitation([{ type: "gas", priority: "prefer" }])).toContain("not routed");
-    expect(getMultiStopLimitation([])).toBeNull();
   });
 });

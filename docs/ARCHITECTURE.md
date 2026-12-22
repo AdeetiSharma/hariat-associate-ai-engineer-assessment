@@ -120,9 +120,14 @@ plan.
 current single-route calculation adds route duration, known stop durations,
 and a 5-minute buffer. The model is not expected to perform arithmetic.
 
-Intermediate stops are currently not resolved/routed as separate legs. The
-API/UI therefore mark intermediate-stop feasibility unavailable instead of
-presenting an optimistic multi-stop result as definitive.
+Intermediate stops are not resolved/routed as separate legs. For constraints
+with stops, the deterministic layer uses the direct origin-to-destination
+route duration as a lower bound, adds known mandatory/preferred stop durations
+and one 5-minute buffer, and compares all-stop and mandatory-only totals.
+It reports definitively infeasible, requested itinerary exceeds lower bound,
+or feasibility unconfirmed. Lower-bound fits are not presented as confirmed
+feasibility. Missing/invalid route, deadline, or stop-duration inputs are
+unavailable. This is not accurate multi-leg routing or a confirmed stop order.
 
 ## Tool validation
 

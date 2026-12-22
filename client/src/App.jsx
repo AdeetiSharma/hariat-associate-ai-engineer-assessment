@@ -445,29 +445,35 @@ function App() {
           </dl>
           {plan.feasibility && (
             <section className="constraint-result" aria-live="polite">
-              <h3>{plan.feasibility.feasible ? 'Deadline feasible' : 'Deadline infeasible'}</h3>
-              {plan.feasibility.feasible ? (
-                <p>
-                  {Math.max(0, plan.feasibility.minutesSpare ?? 0)} spare minutes.
-                </p>
-              ) : (
-                <p>{plan.feasibility.minutesOver} minutes over the deadline.</p>
+              {plan.feasibility.status === 'DEFINITIVELY_INFEASIBLE' && (
+                <>
+                  <h3>Definitively infeasible</h3>
+                  <p>{plan.feasibility.explanation}</p>
+                  <p>{Math.ceil(plan.feasibility.minutesOver)} minutes over the deadline for the mandatory lower bound.</p>
+                </>
               )}
-              <dl>
-                <dt>Route driving</dt>
-                <dd>{plan.route ? Math.ceil(plan.route.durationSeconds / 60) : 'Unavailable'} min</dd>
-                <dt>Stop time</dt>
-                <dd>
-                  {plan.feasibility.stopDetails
-                    ?.reduce((total, stop) => total + stop.minutes, 0) ?? 0} min
-                </dd>
-                <dt>Buffer</dt>
-                <dd>5 min</dd>
-                <dt>Total</dt>
-                <dd>{plan.feasibility.totalMinutes} min</dd>
-              </dl>
-              {plan.feasibility.alternatives?.length > 0 && (
-                <p>Suggested first drop: {plan.feasibility.alternatives[0]}</p>
+              {plan.feasibility.status === 'REQUESTED_ITINERARY_EXCEEDS_LOWER_BOUND' && (
+                <>
+                  <h3>Requested itinerary exceeds lower bound; preferred stops could be dropped</h3>
+                  <p>{plan.feasibility.explanation}</p>
+                  <p>{plan.feasibility.alternatives?.join('. ')}</p>
+                  <p>Adjusted lower-bound total: {Math.ceil(plan.feasibility.adjustedLowerBoundTotal)} min; still not confirmed feasible.</p>
+                </>
+              )}
+              {plan.feasibility.status === 'FEASIBILITY_UNCONFIRMED' && (
+                <>
+                  <h3>Feasibility unconfirmed</h3>
+                  <p>{plan.feasibility.explanation}</p>
+                  <p>All-stop lower bound: {Math.ceil(plan.feasibility.allStopTotal)} min; remaining available: {Math.floor(plan.feasibility.remainingMinutes)} min.</p>
+                </>
+              )}
+              {!plan.feasibility.status && (
+                <>
+                  <h3>{plan.feasibility.feasible ? 'Deadline feasible' : 'Deadline infeasible'}</h3>
+                  <p>{plan.feasibility.feasible
+                    ? `${Math.max(0, plan.feasibility.minutesSpare ?? 0)} spare minutes.`
+                    : `${plan.feasibility.minutesOver} minutes over the deadline.`}</p>
+                </>
               )}
               {plan.constraints?.stops?.length > 0 && (
                 <p>

@@ -60,18 +60,39 @@ Current acceptance coverage:
 - **Provider/model outage:** a manual address fallback is shown when planning
   fails or the frontend wait is reached.
 
-**Personal design, implementation and verification:** the repository owner
-designed the application architecture and user flow, chose the Gemini/tool
-allow-list approach, maps/provider adapters, PostgreSQL trip flow, mock
-fixtures, and constraint/assessment trade-offs. AI-assisted code was reviewed
-and changed as needed. Verification performed in this repository includes
-Vitest server tests, client build/lint, non-live evaluation runs, and selected
-manual/provider smoke checks; not every live provider/model path has been
-executed or verified.
+## AI tools and my role
 
-**AI coding tools:** Claude Code (VS Code) and Claude chat were used for
-scaffolding, boilerplate, code review, learning, and design assistance. Gemini
-is the runtime model used by the application.
+**Tools:** Claude Code (VS Code) and Claude chat were used for scaffolding,
+boilerplate, code generation, code review, learning concepts, design review,
+and interview preparation. Gemini is the runtime model inside the application,
+not an AI coding tool for this repository.
+
+**What I designed:** I designed the application architecture and user flow,
+chose the Gemini/tool allow-list approach, maps/provider adapters,
+PostgreSQL trip flow, mock fixtures, constraint/assessment trade-offs,
+and privacy choices. I reviewed AI-assisted code, asked for explanations,
+requested corrections, and made the project decisions.
+
+**What I verified:** I ran and/or reviewed the repository's Vitest server
+tests, client build/lint, non-live evaluation runs, and selected manual
+provider smoke checks. I have not verified every live provider/model path.
+
+**Where AI got it wrong:**
+
+- **Outdated ORS address:** AI-generated maps code used the retired
+  `api.openrouteservice.org` host and received HTTP 410. I traced this to the
+  provider migration and updated the adapter to the HeiGIT API paths and
+  Authorization-header authentication.
+- **Invented coordinates:** AI-generated planning text could include
+  unsupported coordinates. I added server-side tool-evidence/final-plan
+  validation so a successful irrelevant tool call cannot unlock an unsupported
+  plan and unsupported destination evidence is rejected.
+- **Wrong route response shape:** AI/provider integration code initially
+  expected the wrong directions response shape for the `/geojson` endpoint.
+  I updated it to parse `FeatureCollection.features[0].properties.summary` and
+  `geometry`, with a focused adapter test.
+
+Decisions and trade-offs are recorded in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Technology stack
 
@@ -187,10 +208,12 @@ feeds tool results back to the model. The complete planning request has a
 - Mock geocoding succeeds only for configured fixtures; unknown mock places
   return NOT_FOUND.
 - Nearby-place mock results are simulated.
-- Intermediate-stop/multi-stop feasibility is not supported: stops are not
-  resolved and routed as separate legs, so the API/UI mark feasibility
-  unavailable instead of presenting it as definitive. This is a limitation,
-  not a supported multi-stop route calculation.
+- Intermediate stops are not resolved or routed as separate legs. The API
+  calculates deterministic lower-bound estimates using the direct
+  origin-to-destination route duration plus stop durations and one 5-minute
+  buffer. It can report mandatory-stop definitively infeasible, requested
+  itinerary exceeds lower bound, or feasibility unconfirmed; it does not
+  claim accurate multi-leg routing or confirmed feasibility.
 - The current route adapter supports the implemented single origin/destination
   route flow. It is not a multi-leg router.
 - Live Gemini and live provider behavior are not established by fake-model
@@ -199,15 +222,3 @@ feeds tool results back to the model. The complete planning request has a
   production-grade security.
 - Confirmed trip persistence intentionally omits precise origin and route
   geometry.
-
-## AI tools and ownership
-
-**Tools:** Claude Code (VS Code) and Claude were used for scaffolding,
-boilerplate, code review, learning concepts, design review, and interview
-preparation. Gemini is the runtime model inside the application, not an AI
-coding tool for this repository.
-
-The repository owner designed the architecture and project decisions, reviewed
-AI-generated changes, requested corrections, and made project choices.
-Where relevant, decisions and trade-offs are recorded in
-[docs/DECISIONS.md](docs/DECISIONS.md).
