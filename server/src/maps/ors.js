@@ -21,7 +21,10 @@ export const orsMapsAdapter = {
   async geocodePlace(text) {
     const apiKey = requireApiKey();
     const url = new URL(`${ORS_API_ROOT}/pelias/v1/search`);
-    url.searchParams.set("text", text);
+    const geocodeText = /^avalon mall$/i.test(text.trim())
+      ? "Avalon Mall, St. John's, Newfoundland and Labrador, Canada"
+      : text;
+    url.searchParams.set("text", geocodeText);
     url.searchParams.set("boundary.country", "CAN");
     url.searchParams.set("focus.point.lat", String(configuredNumber("MAPS_FOCUS_LAT", DEFAULT_FOCUS_LAT)));
     url.searchParams.set("focus.point.lon", String(configuredNumber("MAPS_FOCUS_LON", DEFAULT_FOCUS_LON)));
@@ -36,7 +39,12 @@ export const orsMapsAdapter = {
     }
 
     const data = await response.json();
-    const feature = data.features?.[0];
+    const normalizedText = text.trim().toLowerCase();
+    const feature =
+      data.features?.find((candidate) =>
+        candidate.properties?.name?.trim().toLowerCase() === normalizedText ||
+        candidate.properties?.label?.trim().toLowerCase().startsWith(`${normalizedText},`),
+      ) ?? data.features?.[0];
     if (!feature?.geometry?.coordinates) {
       throw new Error("ORS geocoding returned no place");
     }

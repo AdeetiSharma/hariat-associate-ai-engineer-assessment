@@ -152,6 +152,28 @@ describe("trip orchestrator", () => {
     ).rejects.toThrow(/Invalid result|Orchestrator stopped|failed after/);
   });
 
+  it("accepts a plan supported by nearby-place search evidence", async () => {
+    const model = fakeModel([
+      {
+        type: "tool_call",
+        tool: "search_nearby_places",
+        arguments: { latitude: 47.5605, longitude: -52.7126, category: "gas" },
+      },
+      {
+        type: "plan",
+        plan: { summary: "Visit Simulated gas", steps: ["Simulated gas"] },
+      },
+    ]);
+
+    const result = await runTripOrchestrator({
+      text: "Find a gas station",
+      model,
+      registry,
+    });
+
+    expect(result.type).toBe("plan");
+  });
+
   it("does not add route geometry coordinates to model transcripts", async () => {
     const prompts = [];
     const geometryCoordinates = [[-52.7126, 47.5605], [-52.71, 47.56]];

@@ -46,7 +46,7 @@ function planHasEvidence(plan, toolResults) {
   const searchedPlaces = toolResults.find(({ tool }) => tool === "search_nearby_places");
   if (searchedPlaces) {
     const placeSupported = searchedPlaces.result.places.some((place) =>
-      planText.includes(place.name.toLower()),
+      planText.includes(place.name.toLowerCase()),
     );
     if (!placeSupported) return false;
   }

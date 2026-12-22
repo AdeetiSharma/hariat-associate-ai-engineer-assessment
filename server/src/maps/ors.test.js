@@ -65,4 +65,51 @@ describe("ORS maps adapter", () => {
     expect(url.searchParams.get("focus.point.lat")).toBe("48.1");
     expect(url.searchParams.get("focus.point.lon")).toBe("-53.2");
   });
+
+  it("adds the Newfoundland context to Avalon Mall geocoding", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        features: [{
+          geometry: { coordinates: [-52.7126, 47.5605] },
+          properties: { label: "Avalon Mall", gid: "test-place" },
+        }],
+      }),
+    });
+
+    await orsMapsAdapter.geocodePlace("Avalon Mall");
+
+    const url = new URL(fetchSpy.mock.calls[0][0].toString());
+    expect(url.searchParams.get("text")).toBe(
+      "Avalon Mall, St. John's, Newfoundland and Labrador, Canada",
+    );
+  });
+
+  it("prefers an exact Avalon Mall candidate instead of the first street match", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        features: [
+          {
+            geometry: { coordinates: [-52.722567, 47.566972] },
+            properties: { name: "Avalon Street", label: "Avalon Street, NL, Canada" },
+          },
+          {
+            geometry: { coordinates: [-52.754352, 47.561377] },
+            properties: { name: "Avalon Mall", label: "Avalon Mall, NL, Canada" },
+          },
+        ],
+      }),
+    });
+
+    const place = await orsMapsAdapter.geocodePlace("Avalon Mall");
+
+    expect(place).toMatchObject({
+      name: "Avalon Mall, NL, Canada",
+      latitude: 47.561377,
+      longitude: -52.754352,
+    });
+  });
 });
