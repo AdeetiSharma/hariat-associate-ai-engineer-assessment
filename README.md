@@ -62,10 +62,10 @@ Current acceptance coverage:
 
 ## AI tools and my role
 
-**Tools:** Claude Code (VS Code) and Claude chat were used for scaffolding,
-boilerplate, code generation, code review, learning concepts, design review,
-and interview preparation. Gemini is the runtime model inside the application,
-not an AI coding tool for this repository.
+**Tools:** Copilot was used for scaffolding, boilerplate, code generation,
+code review, learning concepts, design review, and interview preparation.
+Gemini is the runtime model inside the application, not an AI coding tool for
+this repository.
 
 **What I designed:** I designed the application architecture and user flow,
 chose the Gemini/tool allow-list approach, maps/provider adapters,
@@ -218,6 +218,9 @@ feeds tool results back to the model. The complete planning request has a
   route flow. It is not a multi-leg router.
 - Live Gemini and live provider behavior are not established by fake-model
   evaluations.
+- Browser end-to-end tests are not implemented; the current UI coverage is
+  build/lint validation plus API/server and scripted harness tests.
+- Trace logging for end-to-end prompt/tool/API inspection is not implemented.
 - The prompt-injection demo is limited; it is not comprehensive or
   production-grade security.
 - Confirmed trip persistence intentionally omits precise origin and route

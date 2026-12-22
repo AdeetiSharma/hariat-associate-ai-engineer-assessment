@@ -6,6 +6,13 @@ import './App.css'
 
 const DEFAULT_CENTER = [47.5605, -52.7126]
 
+function requestsFeasibility(text) {
+  return /\b(deadline|by|before|within|arrive)\b/i.test(text) ||
+    /\bin\s+\d+\s*(?:minutes?|mins?|hours?|hrs?)\b/i.test(text) ||
+    /\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(text) ||
+    /\b(gas|pharmacy|coffee|stop|stops)\b/i.test(text)
+}
+
 function RecenterMap({ center }) {
   const map = useMap()
 
@@ -457,7 +464,10 @@ function App() {
                   <h3>Requested itinerary exceeds lower bound; preferred stops could be dropped</h3>
                   <p>{plan.feasibility.explanation}</p>
                   <p>{plan.feasibility.alternatives?.join('. ')}</p>
-                  <p>Adjusted lower-bound total: {Math.ceil(plan.feasibility.adjustedLowerBoundTotal)} min; still not confirmed feasible.</p>
+                  <p>All-stop lower-bound duration: {plan.feasibility.allStopTotal} min.</p>
+                  <p>Available time: {plan.feasibility.availableMinutes} min.</p>
+                  <p>Minutes over: {Math.ceil(plan.feasibility.minutesOver)} min.</p>
+                  <p>Adjusted lower-bound total: {plan.feasibility.adjustedLowerBoundTotal} min; feasibility is not confirmed.</p>
                 </>
               )}
               {plan.feasibility.status === 'FEASIBILITY_UNCONFIRMED' && (
@@ -483,11 +493,14 @@ function App() {
               )}
             </section>
           )}
-          {(plan.feasibilityUnavailable || plan.unknownStops?.length > 0 || plan.constraintNote) && (
+          {((plan.feasibilityUnavailable && requestsFeasibility(requestText)) ||
+            plan.unknownStops?.length > 0 ||
+            plan.constraintNote) && (
             <section className="constraint-result" aria-live="polite">
               <h3>Constraint check unavailable</h3>
               {plan.constraintNote && <p>{plan.constraintNote}</p>}
-              {plan.feasibilityUnavailable && <p>Feasibility could not be calculated from available inputs.</p>}
+              {plan.feasibilityUnavailable && requestsFeasibility(requestText) &&
+                <p>Feasibility could not be calculated from available inputs.</p>}
               {plan.unknownStops?.length > 0 && (
                 <p>Unknown stop types with no duration: {plan.unknownStops.join(', ')}.</p>
               )}
