@@ -35,7 +35,7 @@ flowchart TB
   ORCH --> VAL --> TOOLS --> ADP
   ADP --> ORS
   ADP --> MOCK
-  EX --> STOPS["Multi-stop resolver<br/>closest place per stop"]
+  EX --> STOPS["Multi-stop planner<br/>places · order · drop advice"]
   ORCH -->|"destination"| STOPS
   STOPS --> TOOLS
   EX --> FEAS
@@ -136,9 +136,17 @@ and a 5-minute buffer. The model is not expected to perform arithmetic.
 For constraints with stops, `server/src/planning/multiStopRoute.js` runs after the
 destination is geocoded. It searches near the origin through the validated tool
 registry, picks the closest place for each stop, and makes one `compute_route`
-call with origin, stops in the requested order, and destination. The result uses
+call with origin, ordered stops, and destination. The result uses
 that real duration plus stop times and the buffer: feasible with spare minutes,
 or infeasible with minutes over. The model never supplies a stop location.
+
+`server/src/planning/stopOrder.js` decides the order. One duration-matrix request
+covers every pair of points; for 2-3 stops the code compares every order (at most
+6) and picks the fastest, unless the request fixes the order. The same matrix is
+used to find the fewest `prefer` stops to drop when a trip is infeasible, choosing
+the most spare time on a tie; `must` stops are never dropped. The matrix is
+server-only: it is not in the model's tool allow-list. If it is unavailable, the
+trip is still routed in the user's order.
 
 If any stop cannot be resolved (no origin, no result, provider failure, or no
 request time left), the older lower-bound check on the direct route is used
@@ -173,7 +181,8 @@ execution.
 ## Persistence and route calculations
 
 PostgreSQL stores confirmed trip metadata, route distance/duration, idempotency
-key, request text, and destination stop(s). Route geometry is reserved/unused
+key, request text, each stop's name, position and source, and the destination.
+Stop coordinates are not stored. Route geometry is reserved/unused
 and trip confirmation does not persist origin or route geometry. Browser origin
 location is not retained in trip history by this save flow.
 
@@ -196,8 +205,7 @@ numbers are not production latency or Gemini cost observations. No live Gemini
 model run and no live-provider verification are claimed unless separately
 executed and recorded.
 
-Known weaknesses include incomplete live-provider verification, no
-stop-order optimisation, no authentication/trip
+Known weaknesses include incomplete live-provider verification, no authentication/trip
 ownership, permissive CORS defaults, limited other-API rate limiting,
 prompt-injection resistance limited to a demonstrated scenario, and the fact
 that browser cancellation may not stop server work.
@@ -254,7 +262,7 @@ repository or network access.
 Design requirement: cite sources in the UI, abstain when evidence is missing
 or stale, and treat retrieved text as untrusted.
 
-**B (rest) — Unsupported route constraints:** stop-order optimisation, maximum detour,
+**B (rest) — Unsupported route constraints:** maximum detour,
 opening hours, and route trade-offs would be design extensions building on
 the existing waypoint routing, with deterministic scoring and
 constraints enforced outside the model; this design would never use LLM

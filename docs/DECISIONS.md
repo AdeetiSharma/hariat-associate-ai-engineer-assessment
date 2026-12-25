@@ -231,7 +231,7 @@ A lower bound could not tell the user whether a trip with stops really fits.
 ### Decision
 
 Resolve each stop to the closest real place near the origin, then route origin,
-stops in the user's order, and destination in one `compute_route` call. Use that
+stops, and destination in one `compute_route` call. Use that
 duration for a definite feasible/infeasible result. Resolution is all or nothing:
 if one stop fails, use the lower-bound fallback below and say why.
 
@@ -243,8 +243,34 @@ invented. One waypoint call gives a single consistent route and duration.
 ### Trade-offs
 
 The closest place to the origin is not always the smallest detour, HeiGIT limits
-the search radius to 2 km, and opening hours are ignored. Stop-order optimisation
-is future work.
+the search radius to 2 km, and opening hours are ignored.
+
+## Stop order and drop suggestions
+
+### Context
+
+The order the user lists stops in is often not the fastest, and a list of every
+droppable stop does not say which ones actually make the trip fit.
+
+### Decision
+
+Make one duration-matrix request, then do the rest in code. With 2-3 stops, try
+every order and take the fastest. Keep the user's order when the request contains
+"then", "after", "first", "followed by", "in that order", or "before" ahead of a
+stop. When infeasible, try every combination of `prefer` stops, smallest first.
+
+### Rationale
+
+At most 6 orders and a few combinations are cheap to check exhaustively, so the
+answer is exact for the given travel times and easy to explain. One matrix request
+replaces up to 6 route requests. The model never does this arithmetic.
+
+### Trade-offs
+
+Any saving of a second or more reorders the trip, so some changes are small. Order
+words are matched anywhere in the text, which can keep the user's order
+unnecessarily but never overrides one they asked for with those words. Matrix
+times can differ slightly from the final route.
 
 ## Multi-stop lower-bound fallback
 
@@ -289,8 +315,8 @@ The application needs confirmed-trip history and deletion.
 
 ### Decision
 
-Persist confirmed trip metadata, route distance/duration, destination stop
-data, request text, status, and an idempotency key in PostgreSQL. Confirm
+Persist confirmed trip metadata, route distance/duration, stop and
+destination data, request text, status, and an idempotency key in PostgreSQL. Confirm
 requests use `Idempotency-Key` so repeated requests can return the existing
 trip.
 
@@ -301,12 +327,13 @@ browser local storage. Idempotency protects against duplicate Confirm
 requests. The trip save API and storage flow omit origin stops and route
 geometry from the privacy-safe save path.
 
-The API accepts request text, destination name/coordinates, and optional
-route distance/duration; it does not accept origin or geometry for persistence.
+The API accepts request text, destination name/coordinates/source, optional stop
+names and sources, and optional route distance/duration; it does not accept origin or geometry for persistence.
 The trip schema stores status, request text, route distance/duration,
 idempotency key, timestamps, and a route-geometry column that is written as
-NULL. The destination is stored as stop position 0 with the destination
-coordinates; providerPlaceId is currently NULL.
+NULL. Stops are stored in visiting order with their source but no coordinates,
+because they are chosen for being close to the user's origin. The destination is
+stored last, with coordinates; providerPlaceId is currently NULL.
 
 ### Trade-offs
 

@@ -208,7 +208,9 @@ function App() {
             name: plan.destination.name,
             latitude: plan.destination.coordinates.latitude,
             longitude: plan.destination.coordinates.longitude,
+            source: plan.destination.source,
           },
+          stops: (plan.stops ?? []).map(({ name, source }) => ({ name, source })),
           route: plan.route ? {
             distanceMeters: plan.route.distanceMeters,
             durationSeconds: plan.route.durationSeconds,
@@ -480,6 +482,7 @@ function App() {
                   </li>
                 ))}
               </ol>
+              {plan.stopOrder?.reason && <p>{plan.stopOrder.reason}</p>}
             </>
           )}
           {plan.stopsUnresolvedReason && (
@@ -521,6 +524,7 @@ function App() {
                   <p>{plan.feasibility.feasible
                     ? `${Math.max(0, plan.feasibility.minutesSpare ?? 0)} spare minutes.`
                     : `${plan.feasibility.minutesOver} minutes over the deadline.`}</p>
+                  {plan.feasibility.dropSuggestion && <p>{plan.feasibility.dropSuggestion.message}</p>}
                   {plan.feasibility.alternatives?.length > 0 && (
                     <p>{plan.feasibility.alternatives.join('. ')}.</p>
                   )}
@@ -563,7 +567,9 @@ function App() {
               <li key={trip.id}>
                 <div>
                   <strong>{trip.request_text}</strong>
-                  <span>{trip.stops?.map((stop) => stop.place_name).join(' → ')}</span>
+                  <span>{trip.stops
+                    ?.map((stop) => (stop.source ? `${stop.place_name} (${stop.source})` : stop.place_name))
+                    .join(' → ')}</span>
                 </div>
                 <button type="button" onClick={() => deleteTrip(trip.id)}>Delete</button>
               </li>

@@ -30,6 +30,16 @@ describe("AI tool registry", () => {
     expect(() => registry.get("delete_trip")).toThrow('Tool "delete_trip" is not allowed');
   });
 
+  it("keeps the duration matrix out of the model's reach and validates it", async () => {
+    expect(() => registry.get("compute_duration_matrix")).toThrow("is not allowed");
+    expect(await registry.computeDurationMatrix([[-52.71, 47.56], [-52.72, 47.56]])).toHaveLength(2);
+
+    const broken = createToolRegistry({
+      mapsAdapter: { ...mockMapsAdapter, computeDurationMatrix: async () => [[0]] },
+    });
+    await expect(broken.computeDurationMatrix([[-52.71, 47.56], [-52.72, 47.56]])).rejects.toThrow();
+  });
+
   it("rejects invalid tool arguments", async () => {
     await expect(
       registry.execute("geocode_place", { text: "" }),

@@ -234,4 +234,15 @@ describe("ORS maps adapter", () => {
 
     expect((await orsMapsAdapter.geocodePlace("University Centre")).name).toBe("University Centre, NL, Canada");
   });
+
+  it("requests one duration matrix for all points", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    const durations = [[0, 60], [70, 0]];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ durations }) });
+
+    expect(await orsMapsAdapter.computeDurationMatrix([[1, 2], [3, 4]])).toEqual(durations);
+    const [url, options] = fetchSpy.mock.calls[0];
+    expect(url).toMatch(/\/v2\/matrix\/driving-car$/);
+    expect(JSON.parse(options.body)).toEqual({ locations: [[1, 2], [3, 4]], metrics: ["duration"] });
+  });
 });

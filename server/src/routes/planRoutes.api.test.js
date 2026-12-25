@@ -188,6 +188,9 @@ describe("POST /api/plan API", () => {
       expect(body.feasibility.totalMinutes).toBeCloseTo(body.route.durationSeconds / 60 + 20);
       expect(body.feasibility.minutesOver).toBeGreaterThan(0);
       expect(body.stopsUnresolvedReason).toBeNull();
+      expect(body.stopOrder.reason).toBe("Kept the order you asked for.");
+      expect(body.feasibility.alternatives).toEqual([]);
+      expect(body.feasibility.dropSuggestion.message).toMatch(/^Drop pharmacy to arrive with \d+ min to spare\.$/);
     });
 
     it("falls back to the lower bound when a stop cannot be resolved", async () => {

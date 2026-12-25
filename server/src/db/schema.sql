@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS stops (
   place_name TEXT,
   provider_place_id TEXT,
   latitude DOUBLE PRECISION,
-  longitude DOUBLE PRECISION
+  longitude DOUBLE PRECISION, -- Coordinates are stored for the destination only.
+  source TEXT
 );
 
 CREATE TABLE IF NOT EXISTS preferences (

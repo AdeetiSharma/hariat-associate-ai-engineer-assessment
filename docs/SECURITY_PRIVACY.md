@@ -48,8 +48,12 @@ Confirmed trip storage can include:
 - idempotency key;
 - status;
 - route distance/duration;
-- destination stop name and coordinates;
+- destination name, coordinates and source;
+- each stop's name, position and source, without coordinates;
 - timestamps and database identifiers.
+
+Stops are chosen within 2 km of the origin, so saved stop names can still suggest
+roughly where a trip started.
 
 The route geometry column is reserved/unused and Confirm does not persist
 origin or route geometry in the privacy-safe trip save flow. The API schema
@@ -73,7 +77,7 @@ No browser end-to-end test suite or trace logging/redaction system is
 implemented.
 
 Capability B constraints are limited to deadlines and must/prefer stop
-priorities. Stop order, detour limits, budget, accessibility, opening hours,
+priorities, plus keeping a requested stop order. Detour limits, budget, accessibility, opening hours,
 and route trade-offs are not supported constraint types.
 
 ## Precise location

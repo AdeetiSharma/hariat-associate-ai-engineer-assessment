@@ -158,6 +158,24 @@ export const orsMapsAdapter = {
     };
   },
 
+  // Returns drive times in seconds between every pair of points; null is unroutable.
+  async computeDurationMatrix(coordinates) {
+    const apiKey = requireApiKey();
+    const response = await fetch(`${ORS_API_ROOT}/openrouteservice/v2/matrix/driving-car`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ locations: coordinates, metrics: ["duration"] }),
+    });
+    if (!response.ok) {
+      throw new Error(`ORS matrix failed (${response.status})`);
+    }
+
+    return (await response.json()).durations;
+  },
+
   async computeRoute({ coordinates, profile = "driving-car" }) {
     const apiKey = requireApiKey();
     const response = await fetch(

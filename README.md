@@ -27,13 +27,16 @@ provider data and lower-bound fallback estimates are identified explicitly.
 - Mock fixture geocoding and route replay plus a HeiGIT/ORS adapter.
 - Nearby-place search for gas, pharmacy and coffee: live through HeiGIT
   OpenPOIService, or simulated in mock mode.
-- Multi-stop routing: origin, stops in the requested order, then destination.
+- Multi-stop routing through 2-3 stops in the fastest order, with the reason
+  shown. The user's order is kept when the request says "then", "after" or similar.
+- Exact drop advice for infeasible trips, such as "Drop pharmacy and coffee to
+  arrive with 3 min to spare."
 - Deadline feasibility for single route calculations:
   route time + known stop durations + 5-minute buffer.
 - Definite multi-stop feasibility when every stop is found and routed, with a
   labelled lower-bound estimate when one is not.
 - Manual address fallback when AI planning fails or exceeds the UI wait limit.
-- PostgreSQL-confirmed trip history and delete.
+- PostgreSQL-confirmed trip history, including each stop, and delete.
 - Idempotent Confirm requests using an `Idempotency-Key`.
 - Basic prompt-injection resistance demonstration and `/api/plan` rate limiting.
 
@@ -145,8 +148,9 @@ lists Node.js 22+ as a prerequisite. npm is included with Node.js.
    ```
 
 The Docker initialization mounts `server/src/db/schema.sql`. For an existing
-database volume, apply schema changes/migrations manually if initialization
-SQL was not run on initial volume creation.
+database volume, the server adds the `stops.source` column itself on first use.
+Apply any other schema changes manually if the initialization SQL was not run
+when the volume was created.
 
 ## Environment variables
 
@@ -199,7 +203,8 @@ are fake-model/fixture evaluations and must not be read as live-model evidence.
 - “Take me to Avalon Mall”
 - “Take me to the mall” (should request clarification)
 - “Visit gas, pharmacy and coffee, and arrive at Avalon Mall in 20 minutes”
-  (finds each stop, routes through them in order, and checks the deadline)
+  (finds each stop, picks the fastest order, checks the deadline, and suggests
+  what to drop)
 - Provider/model outage (manual address fallback should be available)
 
 ## REST API
@@ -231,6 +236,7 @@ Example response:
   "destination":{"name":"Avalon Mall","coordinates":{"latitude":47.5605,"longitude":-52.7126},"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"},
   "stops":[],
   "stopsUnresolvedReason":null,
+  "stopOrder":null,
   "route":{"distanceMeters":3859.8,"durationSeconds":384.7,"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"}
 }
 ```
@@ -238,6 +244,9 @@ Example response:
 Each entry in `stops` has `type`, `priority`, `name`, `coordinates`, `source` and
 `timestamp`, in visiting order. If a stop cannot be resolved, `stops` is empty,
 `stopsUnresolvedReason` says why, and `feasibility` is a lower-bound estimate.
+`stopOrder` has `reordered`, `savedSeconds` and a readable `reason`. When a routed
+trip is infeasible, `feasibility.dropSuggestion` has `drop`, `minutesSpare` and
+`message`.
 
 `/api/plan` can return `question` JSON instead of a plan, or `400` for invalid
 input, `504` for a planning deadline, or `502` for planning failure.
@@ -288,8 +297,11 @@ Response:
 Requires `Idempotency-Key`. Request:
 
 ```json
-{"requestText":"Take me to Avalon Mall","destination":{"name":"Avalon Mall","latitude":47.5605,"longitude":-52.7126},"route":{"distanceMeters":3859.8,"durationSeconds":384.7}}
+{"requestText":"Take me to Avalon Mall","destination":{"name":"Avalon Mall","latitude":47.5605,"longitude":-52.7126,"source":"Simulated"},"stops":[{"name":"Simulated gas","source":"Simulated"}],"route":{"distanceMeters":3859.8,"durationSeconds":384.7}}
 ```
+
+`stops` (in visiting order) and `destination.source` are optional. Unknown fields,
+such as an origin, coordinates for stops, or route geometry, are ignored.
 
 Response:
 
@@ -326,7 +338,7 @@ Database failure: `503 {"status":"error","database":"unreachable"}`
 ## Database schema
 
 The schema reserves identity/session/evaluation areas for future work; only
-trip-confirmation and destination-stop persistence are used by the current
+trip-confirmation and stop persistence are used by the current
 application. There is no implemented retention policy or scheduled purge.
 
 - **users:** `id`, `created_at`. Reserved: authentication and owner identity;
@@ -338,8 +350,9 @@ application. There is no implemented retention policy or scheduled purge.
   `created_at`. Used: request/status/idempotency/distance/duration/timestamps;
   reserved/not used: owner/session links and route geometry.
 - **stops:** `id`, `trip_id`, `position`, `place_name`,
-  `provider_place_id`, latitude/longitude. Used for destination persistence;
-  provider-place ID is currently not populated.
+  `provider_place_id`, latitude/longitude, `source`. Holds each stop in visiting
+  order, then the destination last. Coordinates are saved for the destination
+  only; provider-place ID is currently not populated.
 - **preferences:** `id`, `user_id`, `key`, `value`, unique `(user_id,key)`.
   Reserved: persisted personalization; not read or written by the current
   application.
@@ -369,13 +382,16 @@ feeds tool results back to the model. The complete planning request has a
 - Mock geocoding succeeds only for configured fixtures; unknown mock places
   return NOT_FOUND.
 - Nearby-place mock results are simulated.
-- Stop order is not optimised: stops are visited in the order requested, and each
-  is the place closest to the origin, not the one with the smallest detour.
+- Each stop is the place closest to the origin, not the one with the smallest
+  detour. Only trips with 2-3 stops are reordered.
+- Order words are detected anywhere in the request, so "gas and coffee, then
+  Avalon Mall" also keeps the user's order.
+- Order and drop advice use travel-time estimates from the matrix service; the
+  final feasibility result uses the routed duration.
 - Stops are searched within 2 km of the origin (a HeiGIT limit), and opening
   hours are not checked. Without an origin, stops cannot be resolved.
 - When any stop cannot be resolved, the whole request falls back to a
   lower-bound estimate using the direct route, stop durations and buffer.
-- Trip history saves the destination and route totals, not the stops.
 - Live Gemini and live provider behavior are not established by fake-model
   evaluations.
 - Live geocoding is scoped to Newfoundland/Canada: Pelias requests are always
@@ -389,7 +405,7 @@ feeds tool results back to the model. The complete planning request has a
 - No trace logging/redaction system or browser end-to-end test suite is
   implemented.
 - Capability B currently supports deadline, and mandatory/preferred stop
-  constraints; it does not support stop order, detour limits, budget,
+  constraints; it does not support detour limits, budget,
   accessibility, opening hours, or route trade-offs.
 - The prompt-injection demo is limited; it is not comprehensive or
   production-grade security.

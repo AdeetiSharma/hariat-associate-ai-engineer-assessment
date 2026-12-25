@@ -22,20 +22,21 @@ function setup(placesByCategory) {
   const registry = createToolRegistry({
     mapsAdapter: { ...mockMapsAdapter, searchNearbyPlaces, computeRoute },
   });
-  const run = (...types) => resolveMultiStopRoute({
-    registry, origin, destination, stops: types.map((type) => ({ type, priority: "prefer" })),
+  const runWith = (options, ...types) => resolveMultiStopRoute({
+    registry, origin, destination, stops: types.map((type) => ({ type, priority: "prefer" })), ...options,
   });
-  return { run, searchNearbyPlaces, computeRoute };
+  const run = (...types) => runWith({}, ...types);
+  return { run, runWith, registry, searchNearbyPlaces, computeRoute };
 }
 
 describe("resolveMultiStopRoute", () => {
   it("routes once through the closest place for each stop, in the requested order", async () => {
-    const { run, computeRoute } = setup({
+    const { runWith, computeRoute } = setup({
       gas: [place("Far Gas", 0.01), place("Near Gas", 0.002)],
       coffee: [place("Cafe", 0.004)],
     });
 
-    const result = await run("coffee", "gas");
+    const result = await runWith({ keepOrder: true }, "coffee", "gas");
 
     expect(result.resolved).toBe(true);
     expect(result.stops.map(({ name, source }) => [name, source])).toEqual([
@@ -74,6 +75,25 @@ describe("resolveMultiStopRoute", () => {
     const { run, searchNearbyPlaces } = setup({});
     expect((await run("museum")).reason).toContain("museum");
     expect(searchNearbyPlaces).not.toHaveBeenCalled();
+  });
+
+  it("routes through the stops in the fastest order and explains it", async () => {
+    const { run, computeRoute } = setup({ gas: [place("Near Gas", 0.002)], coffee: [place("Cafe", 0.004)] });
+    const result = await run("coffee", "gas");
+
+    expect(result.stops.map(({ name }) => name)).toEqual(["Near Gas", "Cafe"]);
+    expect(computeRoute.mock.calls[0][0].coordinates[1]).toEqual([origin.longitude, origin.latitude + 0.002]);
+    expect(result.stopOrder).toMatchObject({ reordered: true });
+    expect(result.stopOrder.reason).toMatch(/^Reordered to save \d+ sec: gas before coffee\.$/);
+  });
+
+  it("still routes in the user's order when travel times are unavailable", async () => {
+    const { run, registry } = setup({ gas: [place("Near Gas", 0.002)], coffee: [place("Cafe", 0.004)] });
+    registry.computeDurationMatrix = async () => { throw new Error("down"); };
+    const result = await run("coffee", "gas");
+
+    expect(result).toMatchObject({ resolved: true, suggestDrops: null, stopOrder: { reordered: false } });
+    expect(result.stops.map(({ name }) => name)).toEqual(["Cafe", "Near Gas"]);
   });
 
   it("falls back when the waypoint route fails", async () => {

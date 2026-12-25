@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const SIMULATED_SOURCE = "Simulated";
+const MOCK_SPEED_METERS_PER_SECOND = 8.333333;
 // Each category gets its own spot so simulated stops do not overlap.
 const NEARBY_OFFSETS = {
   gas: [0.005, 0.005],
@@ -70,6 +71,11 @@ export const mockMapsAdapter = {
     };
   },
 
+  async computeDurationMatrix(coordinates) {
+    return coordinates.map((from) =>
+      coordinates.map((to) => haversineMeters(from, to) / MOCK_SPEED_METERS_PER_SECOND));
+  },
+
   async computeRoute({ coordinates }) {
     if (!Array.isArray(coordinates) || coordinates.length < 2) {
       throw new TypeError("A route requires at least two coordinates");
@@ -96,7 +102,7 @@ export const mockMapsAdapter = {
     for (let index = 1; index < coordinates.length; index += 1) {
       distanceMeters += haversineMeters(coordinates[index - 1], coordinates[index]);
     }
-    const durationSeconds = distanceMeters / 8.333333;
+    const durationSeconds = distanceMeters / MOCK_SPEED_METERS_PER_SECOND;
 
     return {
       source: `${SIMULATED_SOURCE} (deterministic straight-line estimate)`,

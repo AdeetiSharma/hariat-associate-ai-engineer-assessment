@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createMapsAdapter } from "../../maps/index.js";
 import { createComputeRouteTool } from "./computeRoute.js";
 import { createGeocodePlaceTool } from "./geocodePlace.js";
@@ -40,8 +41,16 @@ export function createToolRegistry({ mapsAdapter = createMapsAdapter() } = {}) {
     return parsedResult.data;
   }
 
+  // Server-only: not in the allow-list, so the model cannot request it.
+  async function computeDurationMatrix(coordinates) {
+    const size = coordinates.length;
+    return z.array(z.array(z.number().nonnegative().nullable()).length(size)).length(size)
+      .parse(await mapsAdapter.computeDurationMatrix(coordinates));
+  }
+
   return {
     get,
     execute,
+    computeDurationMatrix,
   };
 }

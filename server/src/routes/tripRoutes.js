@@ -1,6 +1,7 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { ensureStopSourceColumn } from "../db/migrate.js";
 import { pool } from "../db/pool.js";
 
 export const tripsRouter = express.Router();
@@ -11,7 +12,12 @@ const tripRequestSchema = z.object({
     name: z.string().trim().min(1),
     latitude: z.number(),
     longitude: z.number(),
+    source: z.string().trim().min(1).max(200).optional(),
   }),
+  stops: z.array(z.object({
+    name: z.string().trim().min(1).max(200),
+    source: z.string().trim().min(1).max(200),
+  })).max(20).default([]),
   route: z.object({
     distanceMeters: z.number().nonnegative(),
     durationSeconds: z.number().nonnegative(),
@@ -32,6 +38,7 @@ tripsRouter.post("/", async (request, response) => {
 
   const client = await pool.connect();
   try {
+    await ensureStopSourceColumn();
     await client.query("BEGIN");
 
     const existing = await client.query(
@@ -64,19 +71,27 @@ tripsRouter.post("/", async (request, response) => {
       ],
     );
 
-    await client.query(
-      `INSERT INTO stops (
-         id, trip_id, position, place_name, provider_place_id, latitude, longitude
-       ) VALUES ($1, $2, $3, $4, NULL, $5, $6)`,
-      [
-        randomUUID(),
-        tripId,
-        0,
-        parsed.data.destination.name,
-        parsed.data.destination.latitude,
-        parsed.data.destination.longitude,
-      ],
-    );
+    // Stops in visiting order, then the destination. Stop coordinates are not kept.
+    const places = [
+      ...parsed.data.stops.map(({ name, source }) => ({ name, source })),
+      parsed.data.destination,
+    ];
+    for (const [position, place] of places.entries()) {
+      await client.query(
+        `INSERT INTO stops (
+           id, trip_id, position, place_name, provider_place_id, latitude, longitude, source
+         ) VALUES ($1, $2, $3, $4, NULL, $5, $6, $7)`,
+        [
+          randomUUID(),
+          tripId,
+          position,
+          place.name,
+          place.latitude ?? null,
+          place.longitude ?? null,
+          place.source ?? null,
+        ],
+      );
+    }
 
     await client.query("COMMIT");
     return response.status(201).json({
@@ -101,7 +116,7 @@ tripsRouter.post("/", async (request, response) => {
       [tripId],
     );
     const stopsResult = await pool.query(
-      `SELECT id, position, place_name, provider_place_id, latitude, longitude
+      `SELECT id, position, place_name, provider_place_id, latitude, longitude, source
        FROM stops WHERE trip_id = $1 ORDER BY position`,
       [tripId],
     );
@@ -111,6 +126,7 @@ tripsRouter.post("/", async (request, response) => {
 
 tripsRouter.get("/", async (_request, response) => {
   try {
+    await ensureStopSourceColumn();
     const result = await pool.query(
       `SELECT id, status, request_text, route_distance_meters,
               route_duration_seconds, route_geometry, created_at
@@ -120,7 +136,7 @@ tripsRouter.get("/", async (_request, response) => {
     const trips = [];
     for (const trip of result.rows) {
       const stops = await pool.query(
-        `SELECT id, position, place_name, provider_place_id, latitude, longitude
+        `SELECT id, position, place_name, provider_place_id, latitude, longitude, source
          FROM stops WHERE trip_id = $1 ORDER BY position`,
         [trip.id],
       );

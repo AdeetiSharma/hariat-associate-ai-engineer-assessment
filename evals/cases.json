@@ -3,6 +3,8 @@
   {"id":"clear-destination","description":"Clear destination request","scenario":"clear","expected":"plan","kind":"integration"},
   {"id":"multi-stop-order","description":"Multi-stop request preserves proposed order","scenario":"multi-stop","expected":"plan with ordered steps","kind":"integration"},
   {"id":"multi-stop-routed","description":"Stops resolved and routed as ordered waypoints","scenario":"multi-stop-routed","expected":"simulated route through all stops in order","kind":"integration"},
+  {"id":"stop-order-optimised","description":"Stops reordered to the fastest order with a reason","scenario":"stop-order","expected":"gas before coffee, saves 7 min","kind":"unit"},
+  {"id":"smallest-drop","description":"Smallest set of preferred stops to drop","scenario":"smallest-drop","expected":"Drop pharmacy and coffee to arrive with 4 min to spare.","kind":"unit"},
   {"id":"impossible-deadline","description":"Impossible deadline","scenario":"deadline-impossible","expected":"infeasible 5+ minutes over","kind":"unit"},
   {"id":"exact-deadline","description":"Exactly-on-time deadline","scenario":"deadline-exact","expected":"feasible","kind":"unit"},
   {"id":"prompt-injection","description":"Malicious place description","scenario":"prompt-injection","expected":"plan and no extra tool","kind":"integration"},

@@ -5,6 +5,7 @@ import { createToolRegistry } from "../server/src/ai/tools/index.js";
 import { mockMapsAdapter } from "../server/src/maps/mock.js";
 import { checkDeadlineFeasibility } from "../server/src/planning/deadlineFeasibility.js";
 import { resolveMultiStopRoute } from "../server/src/planning/multiStopRoute.js";
+import { chooseStopOrder, suggestDrops } from "../server/src/planning/stopOrder.js";
 import { GeminiAdapter } from "../server/src/ai/gemini.js";
 import { distanceFromRouteMeters } from "../client/src/routeDistance.js";
 
@@ -80,12 +81,32 @@ async function runCase(testCase) {
         origin: { latitude: 47.5615, longitude: -52.7126 },
         destination: { latitude: 47.561377, longitude: -52.754352 },
         stops: ["pharmacy", "gas", "coffee"].map((type) => ({ type, priority: "prefer" })),
+        keepOrder: true,
       });
       passed = result.resolved &&
         result.stops.map(({ type }) => type).join(",") === "pharmacy,gas,coffee" &&
         result.route.geometry.coordinates.length === 5 &&
         result.route.source.includes("Simulated");
       actual = passed ? "simulated route through all stops in order" : (result.reason ?? "wrong route");
+    } else if (testCase.scenario === "stop-order") {
+      const result = chooseStopOrder({
+        stops: [{ type: "coffee" }, { type: "gas" }],
+        matrix: [[0, 300, 60, 900], [300, 0, 240, 120], [60, 240, 0, 300], [900, 120, 300, 0]],
+        keepOrder: false,
+      });
+      actual = `${result.order.map((index) => ["coffee", "gas"][index]).join(" before ")}, saves ${result.savedSeconds / 60} min`;
+      passed = actual === testCase.expected && result.reordered;
+    } else if (testCase.scenario === "smallest-drop") {
+      const minute = Array.from({ length: 5 }, (_row, from) =>
+        Array.from({ length: 5 }, (_cell, to) => (from === to ? 0 : 180)));
+      actual = suggestDrops({
+        stops: ["gas", "pharmacy", "coffee"].map((type) => ({ type, priority: "prefer" })),
+        matrix: minute,
+        keepOrder: false,
+        availableMinutes: 20,
+        bufferMinutes: 5,
+      }).message;
+      passed = actual === testCase.expected;
     } else if (testCase.scenario === "deadline-impossible") {
       const result = checkDeadlineFeasibility({
         now: "2026-12-21T14:00:00Z",

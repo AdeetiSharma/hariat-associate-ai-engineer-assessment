@@ -1,5 +1,6 @@
 import { haversineMeters } from "../maps/distance.js";
 import { DEFAULT_STOP_MINUTES } from "./deadlineFeasibility.js";
+import { chooseStopOrder, suggestDrops } from "./stopOrder.js";
 
 export const STOP_SEARCH_RADIUS_METERS = 2000;
 
@@ -14,11 +15,11 @@ function distanceFrom(origin, place) {
   );
 }
 
-// Turns requested stop categories into real places and routes through them in
-// the requested order. It is all or nothing: if any stop cannot be resolved the
+// Turns requested stop categories into real places and routes through them in the
+// fastest order, or the user's own order if keepOrder is set. It is all or nothing: if any stop cannot be resolved the
 // caller keeps its lower-bound estimate, so a partial route is never presented
 // as the full itinerary.
-export async function resolveMultiStopRoute({ registry, origin, destination, stops }) {
+export async function resolveMultiStopRoute({ registry, origin, destination, stops, keepOrder = false }) {
   const unknown = stops.filter(({ type }) => !Object.hasOwn(DEFAULT_STOP_MINUTES, type));
   if (unknown.length > 0) {
     return unresolved(`Unsupported stop type: ${unknown.map(({ type }) => type).join(", ")}.`);
@@ -59,16 +60,29 @@ export async function resolveMultiStopRoute({ registry, origin, destination, sto
     });
   }
 
+  const toPoint = ({ latitude, longitude }) => [longitude, latitude];
+  const points = [origin, ...resolvedStops.map(({ coordinates }) => coordinates), destination].map(toPoint);
+
+  // Travel times are only needed to compare orders and drops, so the trip can
+  // still be routed in the user's order without them.
+  const matrix = await registry.computeDurationMatrix(points).catch(() => null);
+  const { order, ...stopOrder } = chooseStopOrder({ stops: resolvedStops, matrix, keepOrder });
+
   try {
     const route = await registry.execute("compute_route", {
-      coordinates: [
-        [origin.longitude, origin.latitude],
-        ...resolvedStops.map(({ coordinates }) => [coordinates.longitude, coordinates.latitude]),
-        [destination.longitude, destination.latitude],
-      ],
+      coordinates: [points[0], ...order.map((index) => points[index + 1]), points.at(-1)],
       profile: "driving-car",
     });
-    return { resolved: true, stops: resolvedStops, route, reason: null };
+    return {
+      resolved: true,
+      stops: order.map((index) => resolvedStops[index]),
+      route,
+      reason: null,
+      stopOrder,
+      suggestDrops: matrix
+        ? (time) => suggestDrops({ stops: resolvedStops, matrix, keepOrder, ...time })
+        : null,
+    };
   } catch {
     return unresolved("A route through the stops could not be calculated.");
   }

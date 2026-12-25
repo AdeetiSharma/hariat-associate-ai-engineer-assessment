@@ -7,6 +7,7 @@ import { EXTRACT_PROMPT_V2, PROMPT_VERSIONS, renderPrompt } from "../ai/prompts.
 import { createToolRegistry } from "../ai/tools/index.js";
 import { checkDeadlineFeasibility, checkMultiStopLowerBound } from "../planning/deadlineFeasibility.js";
 import { resolveMultiStopRoute } from "../planning/multiStopRoute.js";
+import { asksForFixedOrder } from "../planning/stopOrder.js";
 
 export const planRouter = express.Router();
 
@@ -94,6 +95,7 @@ export function buildSuccessfulPlanResponse({
   route,
   stops = [],
   stopsUnresolvedReason = null,
+  stopOrder = null,
   timestamp,
 }) {
   return {
@@ -121,6 +123,7 @@ export function buildSuccessfulPlanResponse({
     } : null,
     stops: stops.map((stop) => ({ ...stop, timestamp })),
     stopsUnresolvedReason,
+    stopOrder,
     route: route ? {
       distanceMeters: route.distanceMeters,
       durationSeconds: route.durationSeconds,
@@ -183,6 +186,7 @@ planRouter.post("/", async (request, response) => {
           origin: parsed.data.origin,
           destination: geocode,
           stops: constraints.stops,
+          keepOrder: asksForFixedOrder(parsed.data.text),
         }),
         Math.max(0, PLANNING_DEADLINE_MS - (Date.now() - startedAt)),
       ).catch(() => ({
@@ -214,6 +218,13 @@ planRouter.post("/", async (request, response) => {
           stops: constraints.stops,
           bufferMinutes: 5,
         });
+        if (!feasibility.feasible && multiStop.suggestDrops) {
+          feasibility.alternatives = [];
+          feasibility.dropSuggestion = multiStop.suggestDrops({
+            availableMinutes: constraints.deadlineMinutesFromNow,
+            bufferMinutes: 5,
+          });
+        }
       }
     } else if (constraints?.stops?.length > 0 && route) {
       feasibility = checkMultiStopLowerBound({
@@ -250,6 +261,7 @@ planRouter.post("/", async (request, response) => {
       route,
       stops: multiStop?.stops,
       stopsUnresolvedReason: multiStop?.reason,
+      stopOrder: multiStop?.stopOrder,
       timestamp,
     }));
   } catch (error) {
