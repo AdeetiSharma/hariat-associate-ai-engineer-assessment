@@ -9,15 +9,6 @@ const MAX_NEARBY_PLACES = 5;
 const MAX_POI_RADIUS_METERS = 2000; // HeiGIT rejects a larger buffer.
 const POI_CATEGORY_IDS = { gas: 596, pharmacy: 208, coffee: 564 }; // fuel, pharmacy, cafe
 
-// Names the provider does not list, mapped to a place it does. The provider pins
-// the full university name about 3 km from the main campus, so use a campus building.
-const PLACE_ALIASES = new Map([
-  ["memorial university", "University Centre"],
-  ["memorial university of newfoundland", "University Centre"],
-  ["memorial university of newfoundland and labrador", "University Centre"],
-]);
-const LOCAL_REGION = "St. John's, Newfoundland and Labrador, Canada";
-
 function configuredNumber(name, fallback) {
   const value = Number(process.env[name]);
   return Number.isFinite(value) ? value : fallback;
@@ -52,6 +43,14 @@ function isExactMatch(feature, text) {
     label.startsWith(`${query},`);
 }
 
+// Whole words only: "Memorial University" matches "Memorial University of ...",
+// but "Avalon Mall" does not match "Avalon Mallard".
+function isPrefixMatch(feature, text) {
+  const query = withoutLocalQualifiers(normalizeName(text));
+  const name = normalizeName(feature.properties?.name);
+  return name.startsWith(query) && !/^[\p{L}\p{N}]/u.test(name.slice(query.length));
+}
+
 function toPlace(feature, fallbackName) {
   const [longitude, latitude] = feature.geometry.coordinates;
   return {
@@ -63,15 +62,12 @@ function toPlace(feature, fallbackName) {
 }
 
 export const orsMapsAdapter = {
-  async geocodePlace(requestedText) {
+  async geocodePlace(text) {
     const apiKey = requireApiKey();
-    const localName = withoutLocalQualifiers(normalizeName(requestedText));
-    const alias = PLACE_ALIASES.get(localName);
-    const text = alias ?? requestedText;
     const url = new URL(`${ORS_API_ROOT}/pelias/v1/search`);
-    const geocodeText = localName === "avalon mall"
-      ? `Avalon Mall, ${LOCAL_REGION}`
-      : alias ? `${alias}, ${LOCAL_REGION}` : text;
+    const geocodeText = withoutLocalQualifiers(normalizeName(text)) === "avalon mall"
+      ? "Avalon Mall, St. John's, Newfoundland and Labrador, Canada"
+      : text;
     url.searchParams.set("text", geocodeText);
     url.searchParams.set("size", String(MAX_GEOCODE_CANDIDATES));
     url.searchParams.set("boundary.country", "CAN");
@@ -108,7 +104,15 @@ export const orsMapsAdapter = {
       return { source, ...toPlace(exactMatch, text) };
     }
 
-    return { source, candidates: features.map((feature) => toPlace(feature, text)) };
+    // A prefix match is only safe when it is the single one; otherwise the user
+    // chooses, from the prefix matches if there are any.
+    const prefixMatches = features.filter((feature) => isPrefixMatch(feature, text));
+    if (prefixMatches.length === 1) {
+      return { source, ...toPlace(prefixMatches[0], text) };
+    }
+
+    const choices = prefixMatches.length > 0 ? prefixMatches : features;
+    return { source, candidates: choices.map((feature) => toPlace(feature, text)) };
   },
 
   async searchNearbyPlaces({ latitude, longitude, category, radiusMeters = MAX_POI_RADIUS_METERS }) {

@@ -88,7 +88,7 @@ Tool schemas are Zod runtime schemas. Representative tool arguments/results:
 
 - `geocode_place`: `{ text: string }`; adapter result contains source/name,
   latitude/longitude, and providerPlaceId, or source/candidates when there is
-  no exact match. Text that is only a stop category is rejected.
+  no exact or single prefix match. Text that is only a stop category is rejected.
 - `search_nearby_places`: latitude, longitude, optional category/radius;
   adapter result contains source and places.
 - `compute_route`: at least two coordinate pairs and optional profile; result

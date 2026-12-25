@@ -183,8 +183,8 @@ or Canada is not established.
 Live geocoding returned 'Avalon Street' as the first result for
 'Avalon Mall'. Gemini noticed the mismatch and asked for confirmation instead
 of planning to the wrong place. The fix was deterministic: the ORS adapter now
-requests up to 10 candidates and prefers an exact name match. With no exact
-match it returns the candidates, and the user is asked instead of silently
+requests up to 10 candidates and prefers an exact name match, then a whole-word
+prefix match if it is the only one. Otherwise it returns the candidates, and the user is asked instead of silently
 getting the first result. Destinations over 100 km from the origin also trigger
 a clarification instead of a route, and stop categories (gas, pharmacy, coffee)
 are rejected by code in `geocode_place`. Lesson: the model can flag bad
@@ -245,9 +245,6 @@ invented. One waypoint call gives a single consistent route and duration.
 The closest place to the origin is not always the smallest detour, HeiGIT limits
 the search radius to 2 km, and opening hours are ignored. Stop-order optimisation
 is future work.
-
-"Memorial University" is aliased to University Centre because the provider pins
-the full university name about 3 km from the main campus.
 
 ## Multi-stop lower-bound fallback
 

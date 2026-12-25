@@ -199,14 +199,26 @@ describe("ORS maps adapter", () => {
     await expect(orsMapsAdapter.searchNearbyPlaces({ ...near, category: "gas" })).rejects.toThrow("(404)");
   });
 
-  it.each(["Memorial University", "Memorial University of Newfoundland, St. John's"])(
-    "looks up the main campus for %j",
-    async (text) => {
-      const fetchSpy = mockFeatures("University", "University Centre");
-      expect((await orsMapsAdapter.geocodePlace(text)).name).toBe("University Centre, NL, Canada");
-      expect(new URL(fetchSpy.mock.calls[0][0].toString()).searchParams.get("text")).toMatch(/^University Centre, St\. John's/);
-    },
-  );
+  it("accepts a single whole-word prefix match", async () => {
+    mockFeatures("Memorial Universityville", "University Centre", "Memorial University of Newfoundland and Labrador");
+    expect((await orsMapsAdapter.geocodePlace("memorial university")).name)
+      .toBe("Memorial University of Newfoundland and Labrador, NL, Canada");
+  });
+
+  it("prefers an exact match over prefix matches", async () => {
+    mockFeatures("Avalon Mall Parking Lot", "Avalon Mall");
+    expect((await orsMapsAdapter.geocodePlace("Avalon Mall")).name).toBe("Avalon Mall, NL, Canada");
+  });
+
+  it("returns only the prefix matches when there are several", async () => {
+    mockFeatures("Memorial University Sign", "University Centre", "Memorial University of Newfoundland and Labrador");
+    const result = await orsMapsAdapter.geocodePlace("Memorial University");
+
+    expect(result.candidates.map(({ name }) => name)).toEqual([
+      "Memorial University Sign, NL, Canada",
+      "Memorial University of Newfoundland and Labrador, NL, Canada",
+    ]);
+  });
 
   it("picks the nearest exact match when several cities share the name", async () => {
     process.env.ORS_API_KEY = "test-key";
@@ -220,6 +232,6 @@ describe("ORS maps adapter", () => {
       }),
     });
 
-    expect((await orsMapsAdapter.geocodePlace("Memorial University")).name).toBe("University Centre, NL, Canada");
+    expect((await orsMapsAdapter.geocodePlace("University Centre")).name).toBe("University Centre, NL, Canada");
   });
 });
