@@ -13,7 +13,7 @@ to registered tools, executes maps operations behind a provider adapter, and
 returns structured destination/route data to the React UI.
 
 The application is a prototype, not a production navigation service. Mock
-provider data and unsupported multi-stop behavior are identified explicitly.
+provider data and lower-bound fallback estimates are identified explicitly.
 
 ## Actual features
 
@@ -25,11 +25,13 @@ provider data and unsupported multi-stop behavior are identified explicitly.
 - Gemini-backed `/api/plan` orchestration with server-side tool allow-listing
   and Zod validation.
 - Mock fixture geocoding and route replay plus a HeiGIT/ORS adapter.
-- Mock nearby-place search.
+- Nearby-place search for gas, pharmacy and coffee: live through HeiGIT
+  OpenPOIService, or simulated in mock mode.
+- Multi-stop routing: origin, stops in the requested order, then destination.
 - Deadline feasibility for single route calculations:
   route time + known stop durations + 5-minute buffer.
-- Feasibility unavailable/multi-stop limitation messages: current requests with
-  intermediate stops are not presented as definitive multi-stop routing.
+- Definite multi-stop feasibility when every stop is found and routed, with a
+  labelled lower-bound estimate when one is not.
 - Manual address fallback when AI planning fails or exceeds the UI wait limit.
 - PostgreSQL-confirmed trip history and delete.
 - Idempotent Confirm requests using an `Idempotency-Key`.
@@ -53,8 +55,8 @@ Current acceptance coverage:
 - **Ambiguous request:** the app can ask for clarification for ambiguous place
   terms rather than guessing.
 - **Constraint conflict:** the deadline/constraint UI can show infeasible,
-  spare, and unavailable results. Requests with intermediate stops are
-  explicitly marked multi-stop feasibility unavailable.
+  spare, and unavailable results. Requests with intermediate stops get a
+  definite result once routed, or an explained lower-bound estimate.
 - **Untrusted place content:** the prompt-injection demo/test is designed to
   keep malicious place text as untrusted data and prevent extra tool actions.
 - **Provider/model outage:** a manual address fallback is shown when planning
@@ -197,8 +199,7 @@ are fake-model/fixture evaluations and must not be read as live-model evidence.
 - “Take me to Avalon Mall”
 - “Take me to the mall” (should request clarification)
 - “Visit gas, pharmacy and coffee, and arrive at Avalon Mall in 20 minutes”
-  (constraint extraction and feasibility UI; multi-stop routing remains
-  explicitly limited)
+  (finds each stop, routes through them in order, and checks the deadline)
 - Provider/model outage (manual address fallback should be available)
 
 ## REST API
@@ -220,7 +221,7 @@ Example response:
 ```json
 {
   "type":"plan",
-  "promptVersion":{"planner":"planner.v2","extraction":"extract.v1"},
+  "promptVersion":{"planner":"planner.v2","extraction":"extract.v2"},
   "plan":{"summary":"Travel to Avalon Mall","steps":["Travel to Avalon Mall"]},
   "constraints":{"deadlineMinutesFromNow":null,"destination":"Avalon Mall","stops":[]},
   "feasibility":null,
@@ -228,9 +229,15 @@ Example response:
   "unknownStops":[],
   "constraintNote":null,
   "destination":{"name":"Avalon Mall","coordinates":{"latitude":47.5605,"longitude":-52.7126},"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"},
+  "stops":[],
+  "stopsUnresolvedReason":null,
   "route":{"distanceMeters":3859.8,"durationSeconds":384.7,"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"}
 }
 ```
+
+Each entry in `stops` has `type`, `priority`, `name`, `coordinates`, `source` and
+`timestamp`, in visiting order. If a stop cannot be resolved, `stops` is empty,
+`stopsUnresolvedReason` says why, and `feasibility` is a lower-bound estimate.
 
 `/api/plan` can return `question` JSON instead of a plan, or `400` for invalid
 input, `504` for a planning deadline, or `502` for planning failure.
@@ -256,8 +263,11 @@ Request: `{"latitude":47.56,"longitude":-52.71,"category":"gas","radiusMeters":2
 Response:
 
 ```json
-{"source":"Simulated","places":[{"name":"Simulated gas","latitude":47.57,"longitude":-52.70,"providerPlaceId":"simulated-nearby-1"}]}
+{"source":"Simulated","places":[{"name":"Simulated gas","latitude":47.565,"longitude":-52.705,"providerPlaceId":"simulated-nearby-gas"}]}
 ```
+
+Live mode supports `gas`, `pharmacy` and `coffee`, returns up to 5 places, and
+caps the radius at 2 km (a HeiGIT limit). Failures return `501`.
 
 ### `POST /api/maps/route`
 
@@ -359,14 +369,13 @@ feeds tool results back to the model. The complete planning request has a
 - Mock geocoding succeeds only for configured fixtures; unknown mock places
   return NOT_FOUND.
 - Nearby-place mock results are simulated.
-- Intermediate stops are not resolved or routed as separate legs. The API
-  calculates deterministic lower-bound estimates using the direct
-  origin-to-destination route duration plus stop durations and one 5-minute
-  buffer. It can report mandatory-stop definitively infeasible, requested
-  itinerary exceeds lower bound, or feasibility unconfirmed; it does not
-  claim accurate multi-leg routing or confirmed feasibility.
-- The current route adapter supports the implemented single origin/destination
-  route flow. It is not a multi-leg router.
+- Stop order is not optimised: stops are visited in the order requested, and each
+  is the place closest to the origin, not the one with the smallest detour.
+- Stops are searched within 2 km of the origin (a HeiGIT limit), and opening
+  hours are not checked. Without an origin, stops cannot be resolved.
+- When any stop cannot be resolved, the whole request falls back to a
+  lower-bound estimate using the direct route, stop durations and buffer.
+- Trip history saves the destination and route totals, not the stops.
 - Live Gemini and live provider behavior are not established by fake-model
   evaluations.
 - Live geocoding is scoped to Newfoundland/Canada: Pelias requests are always

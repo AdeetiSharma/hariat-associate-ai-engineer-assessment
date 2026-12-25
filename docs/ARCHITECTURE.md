@@ -14,7 +14,7 @@ flowchart TB
   end
   subgraph S["Express server (trusted: all decisions and checks)"]
     API["REST API<br/>/api/plan · /api/trips · /api/maps"]
-    EX["Constraint extraction<br/>prompt extract.v1"]
+    EX["Constraint extraction<br/>prompt extract.v2"]
     ORCH["Orchestrator loop<br/>prompt planner.v2 · max 6 steps · 2 retries"]
     VAL["Allow-list + Zod checks<br/>arguments in · results out"]
     TOOLS["Tool registry<br/>geocode_place · search_nearby_places · compute_route"]
@@ -35,6 +35,9 @@ flowchart TB
   ORCH --> VAL --> TOOLS --> ADP
   ADP --> ORS
   ADP --> MOCK
+  EX --> STOPS["Multi-stop resolver<br/>closest place per stop"]
+  ORCH -->|"destination"| STOPS
+  STOPS --> TOOLS
   EX --> FEAS
   TOOLS -->|"validated results"| FEAS
   API -->|"confirmed trip"| DB
@@ -130,14 +133,17 @@ plan.
 current single-route calculation adds route duration, known stop durations,
 and a 5-minute buffer. The model is not expected to perform arithmetic.
 
-Intermediate stops are not resolved/routed as separate legs. For constraints
-with stops, the deterministic layer uses the direct origin-to-destination
-route duration as a lower bound, adds known mandatory/preferred stop durations
-and one 5-minute buffer, and compares all-stop and mandatory-only totals.
-It reports definitively infeasible, requested itinerary exceeds lower bound,
-or feasibility unconfirmed. Lower-bound fits are not presented as confirmed
-feasibility. Missing/invalid route, deadline, or stop-duration inputs are
-unavailable. This is not accurate multi-leg routing or a confirmed stop order.
+For constraints with stops, `server/src/planning/multiStopRoute.js` runs after the
+destination is geocoded. It searches near the origin through the validated tool
+registry, picks the closest place for each stop, and makes one `compute_route`
+call with origin, stops in the requested order, and destination. The result uses
+that real duration plus stop times and the buffer: feasible with spare minutes,
+or infeasible with minutes over. The model never supplies a stop location.
+
+If any stop cannot be resolved (no origin, no result, provider failure, or no
+request time left), the older lower-bound check on the direct route is used
+instead, and the response gives the reason. Lower-bound fits are not presented
+as confirmed feasibility.
 
 ## Tool validation
 
@@ -157,8 +163,8 @@ The orchestrator also validates proposal structure and final plan shape.
 - `mock.js` returns fixture-backed Avalon geocoding and route replay where
   configured. Unknown mock geocoding destinations return structured NOT_FOUND.
   Other mock values are simulated.
-- `ors.js` contains the HeiGIT/ORS live geocoding/directions implementation.
-  Nearby-place search is not implemented there.
+- `ors.js` contains the live HeiGIT geocoding, directions and nearby-place
+  (OpenPOIService) implementation.
 - `index.js` selects mock or ORS using `MAPS_PROVIDER`, defaulting to mock.
 
 Mock and live calls are provider adapter concerns, not arbitrary Express tool
@@ -171,9 +177,8 @@ key, request text, and destination stop(s). Route geometry is reserved/unused
 and trip confirmation does not persist origin or route geometry. Browser origin
 location is not retained in trip history by this save flow.
 
-The UI can route an origin/destination pair and display live/recalculated route
-geometry. It does not currently implement verified multi-leg intermediate-stop
-routing.
+The UI displays a numbered, named marker for each stop and the route line through
+them. Off-route recalculation keeps the stops that have not been reached yet.
 
 ## Frontend behavior
 
@@ -191,8 +196,8 @@ numbers are not production latency or Gemini cost observations. No live Gemini
 model run and no live-provider verification are claimed unless separately
 executed and recorded.
 
-Known weaknesses include incomplete live-provider verification, mock-only
-nearby place search, unsupported multi-leg feasibility, no authentication/trip
+Known weaknesses include incomplete live-provider verification, no
+stop-order optimisation, no authentication/trip
 ownership, permissive CORS defaults, limited other-API rate limiting,
 prompt-injection resistance limited to a demonstrated scenario, and the fact
 that browser cancellation may not stop server work.
@@ -249,9 +254,9 @@ repository or network access.
 Design requirement: cite sources in the UI, abstain when evidence is missing
 or stale, and treat retrieved text as untrusted.
 
-**B (rest) — Unsupported route constraints:** stop order, maximum detour,
-opening hours, and route trade-offs would be design extensions requiring
-multi-leg routing through the maps adapter, with deterministic scoring and
+**B (rest) — Unsupported route constraints:** stop-order optimisation, maximum detour,
+opening hours, and route trade-offs would be design extensions building on
+the existing waypoint routing, with deterministic scoring and
 constraints enforced outside the model; this design would never use LLM
 arithmetic.
 

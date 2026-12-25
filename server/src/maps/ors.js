@@ -1,9 +1,22 @@
+import { haversineMeters } from "./distance.js";
 import { assertMapsAdapter } from "./mapsAdapter.js";
 
 const ORS_API_ROOT = process.env.ORS_API_BASE_URL ?? "https://api.heigit.org";
 const DEFAULT_FOCUS_LAT = 47.5615;
 const DEFAULT_FOCUS_LON = -52.7126;
 const MAX_GEOCODE_CANDIDATES = 10;
+const MAX_NEARBY_PLACES = 5;
+const MAX_POI_RADIUS_METERS = 2000; // HeiGIT rejects a larger buffer.
+const POI_CATEGORY_IDS = { gas: 596, pharmacy: 208, coffee: 564 }; // fuel, pharmacy, cafe
+
+// Names the provider does not list, mapped to a place it does. The provider pins
+// the full university name about 3 km from the main campus, so use a campus building.
+const PLACE_ALIASES = new Map([
+  ["memorial university", "University Centre"],
+  ["memorial university of newfoundland", "University Centre"],
+  ["memorial university of newfoundland and labrador", "University Centre"],
+]);
+const LOCAL_REGION = "St. John's, Newfoundland and Labrador, Canada";
 
 function configuredNumber(name, fallback) {
   const value = Number(process.env[name]);
@@ -50,17 +63,24 @@ function toPlace(feature, fallbackName) {
 }
 
 export const orsMapsAdapter = {
-  async geocodePlace(text) {
+  async geocodePlace(requestedText) {
     const apiKey = requireApiKey();
+    const localName = withoutLocalQualifiers(normalizeName(requestedText));
+    const alias = PLACE_ALIASES.get(localName);
+    const text = alias ?? requestedText;
     const url = new URL(`${ORS_API_ROOT}/pelias/v1/search`);
-    const geocodeText = withoutLocalQualifiers(normalizeName(text)) === "avalon mall"
-      ? "Avalon Mall, St. John's, Newfoundland and Labrador, Canada"
-      : text;
+    const geocodeText = localName === "avalon mall"
+      ? `Avalon Mall, ${LOCAL_REGION}`
+      : alias ? `${alias}, ${LOCAL_REGION}` : text;
     url.searchParams.set("text", geocodeText);
     url.searchParams.set("size", String(MAX_GEOCODE_CANDIDATES));
     url.searchParams.set("boundary.country", "CAN");
-    url.searchParams.set("focus.point.lat", String(configuredNumber("MAPS_FOCUS_LAT", DEFAULT_FOCUS_LAT)));
-    url.searchParams.set("focus.point.lon", String(configuredNumber("MAPS_FOCUS_LON", DEFAULT_FOCUS_LON)));
+    const focus = [
+      configuredNumber("MAPS_FOCUS_LON", DEFAULT_FOCUS_LON),
+      configuredNumber("MAPS_FOCUS_LAT", DEFAULT_FOCUS_LAT),
+    ];
+    url.searchParams.set("focus.point.lat", String(focus[1]));
+    url.searchParams.set("focus.point.lon", String(focus[0]));
 
     const response = await fetch(url, {
       headers: {
@@ -78,7 +98,12 @@ export const orsMapsAdapter = {
     }
 
     const source = "HeiGIT OpenRouteService";
-    const exactMatch = features.find((feature) => isExactMatch(feature, text));
+    // The same name can exist in several cities, and the provider does not always
+    // rank the local one first.
+    const distanceToFocus = (feature) => haversineMeters(focus, feature.geometry.coordinates);
+    const [exactMatch] = features
+      .filter((feature) => isExactMatch(feature, text))
+      .sort((a, b) => distanceToFocus(a) - distanceToFocus(b));
     if (exactMatch) {
       return { source, ...toPlace(exactMatch, text) };
     }
@@ -86,8 +111,47 @@ export const orsMapsAdapter = {
     return { source, candidates: features.map((feature) => toPlace(feature, text)) };
   },
 
-  async searchNearbyPlaces() {
-    throw new Error("ORS nearby-place search is not implemented in this adapter yet");
+  async searchNearbyPlaces({ latitude, longitude, category, radiusMeters = MAX_POI_RADIUS_METERS }) {
+    const categoryId = Object.hasOwn(POI_CATEGORY_IDS, category ?? "") ? POI_CATEGORY_IDS[category] : null;
+    if (categoryId === null) {
+      throw new Error(`ORS nearby-place search does not support category: ${category ?? "none"}`);
+    }
+
+    const apiKey = requireApiKey();
+    const response = await fetch(`${ORS_API_ROOT}/openpoiservice/v0/pois`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        request: "pois",
+        geometry: {
+          geojson: { type: "Point", coordinates: [longitude, latitude] },
+          buffer: Math.min(radiusMeters, MAX_POI_RADIUS_METERS),
+        },
+        filters: { category_ids: [categoryId] },
+        limit: MAX_NEARBY_PLACES,
+        sortby: "distance",
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`ORS nearby-place search failed (${response.status})`);
+    }
+
+    const data = await response.json();
+    return {
+      source: "HeiGIT OpenPOIService",
+      places: (data.features ?? [])
+        .filter((feature) => feature.geometry?.coordinates)
+        .slice(0, MAX_NEARBY_PLACES)
+        .map(({ geometry, properties }) => ({
+          name: properties?.osm_tags?.name ?? `Unnamed ${category} stop`,
+          latitude: geometry.coordinates[1],
+          longitude: geometry.coordinates[0],
+          providerPlaceId: `osm:${properties?.osm_type}:${properties?.osm_id}`,
+        })),
+    };
   },
 
   async computeRoute({ coordinates, profile = "driving-car" }) {

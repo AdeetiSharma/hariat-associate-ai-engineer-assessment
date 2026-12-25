@@ -4,6 +4,7 @@ import { runTripOrchestrator } from "../server/src/ai/orchestrator.js";
 import { createToolRegistry } from "../server/src/ai/tools/index.js";
 import { mockMapsAdapter } from "../server/src/maps/mock.js";
 import { checkDeadlineFeasibility } from "../server/src/planning/deadlineFeasibility.js";
+import { resolveMultiStopRoute } from "../server/src/planning/multiStopRoute.js";
 import { GeminiAdapter } from "../server/src/ai/gemini.js";
 import { distanceFromRouteMeters } from "../client/src/routeDistance.js";
 
@@ -73,6 +74,18 @@ async function runCase(testCase) {
       });
       actual = result.type === "plan" ? "plan with ordered steps" : result.type;
       passed = result.type === "plan" && result.plan.steps.join(",") === "Avalon Mall,gas";
+    } else if (testCase.scenario === "multi-stop-routed") {
+      const result = await resolveMultiStopRoute({
+        registry,
+        origin: { latitude: 47.5615, longitude: -52.7126 },
+        destination: { latitude: 47.561377, longitude: -52.754352 },
+        stops: ["pharmacy", "gas", "coffee"].map((type) => ({ type, priority: "prefer" })),
+      });
+      passed = result.resolved &&
+        result.stops.map(({ type }) => type).join(",") === "pharmacy,gas,coffee" &&
+        result.route.geometry.coordinates.length === 5 &&
+        result.route.source.includes("Simulated");
+      actual = passed ? "simulated route through all stops in order" : (result.reason ?? "wrong route");
     } else if (testCase.scenario === "deadline-impossible") {
       const result = checkDeadlineFeasibility({
         now: "2026-12-21T14:00:00Z",

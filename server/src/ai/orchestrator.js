@@ -141,7 +141,7 @@ function buildPrompt(text, transcript, origin) {
     transcript: untrustedTranscript,
   });
   if (origin) {
-    return `${prompt}\nThe user's current location is already known; the server computes routes from it automatically. Never ask for the starting location. For stop categories like gas, pharmacy or coffee, geocode only the destination (never pass a stop category to geocode_place) and return a plan; the server checks the deadline and stops deterministically.`;
+    return `${prompt}\nThe user's current location is already known; the server computes routes from it automatically. Never ask for the starting location. For stop categories like gas, pharmacy or coffee, geocode only the destination (never pass a stop category to geocode_place) and return a plan; the server itself finds the stops, routes through them and checks the deadline, so do not call search_nearby_places or compute_route for them.`;
   }
   return prompt;
 }

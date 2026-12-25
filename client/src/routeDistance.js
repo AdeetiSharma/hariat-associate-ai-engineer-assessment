@@ -45,6 +45,19 @@ export function pointToSegmentDistanceMeters(point, segmentStart, segmentEnd) {
   return haversineMeters(point, projectedPoint);
 }
 
+// Stops are visited in order. A stop counts as visited once the movement between
+// two on-route readings passes within the threshold of it.
+export function countVisitedStops(stops, visitedCount, previous, current, thresholdMeters = 100) {
+  let count = visitedCount;
+  while (count < stops.length) {
+    const { latitude, longitude } = stops[count].coordinates;
+    const distance = pointToSegmentDistanceMeters([latitude, longitude], previous ?? current, current);
+    if (distance > thresholdMeters) break;
+    count += 1;
+  }
+  return count;
+}
+
 export function distanceFromRouteMeters(point, routeCoordinates) {
   if (!Array.isArray(routeCoordinates) || routeCoordinates.length < 2) return null;
 

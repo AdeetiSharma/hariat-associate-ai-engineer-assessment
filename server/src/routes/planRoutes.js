@@ -3,9 +3,10 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { createGeminiAdapter } from "../ai/gemini.js";
 import { runTripOrchestrator } from "../ai/orchestrator.js";
-import { EXTRACT_PROMPT_V1, PROMPT_VERSIONS, renderPrompt } from "../ai/prompts.js";
+import { EXTRACT_PROMPT_V2, PROMPT_VERSIONS, renderPrompt } from "../ai/prompts.js";
 import { createToolRegistry } from "../ai/tools/index.js";
 import { checkDeadlineFeasibility, checkMultiStopLowerBound } from "../planning/deadlineFeasibility.js";
+import { resolveMultiStopRoute } from "../planning/multiStopRoute.js";
 
 export const planRouter = express.Router();
 
@@ -66,7 +67,7 @@ function extractJson(text) {
 
 async function extractConstraints(model, text) {
   const response = await model.generate({
-    prompt: renderPrompt(EXTRACT_PROMPT_V1, { text }),
+    prompt: renderPrompt(EXTRACT_PROMPT_V2, { text }),
   });
   const constraints = constraintsSchema.parse(extractJson(response.text));
   if (!/must|need|required|mandatory/i.test(text)) {
@@ -91,12 +92,19 @@ export function buildSuccessfulPlanResponse({
   constraintNote,
   geocode,
   route,
+  stops = [],
+  stopsUnresolvedReason = null,
   timestamp,
 }) {
   return {
     type: orchestrated.type,
     promptVersion: PROMPT_VERSIONS,
-    plan: orchestrated.plan,
+    plan: stops.length > 0 && geocode
+      ? {
+        ...orchestrated.plan,
+        steps: [...stops.map((stop) => `Stop at ${stop.name} (${stop.type})`), `Arrive at ${geocode.name}`],
+      }
+      : orchestrated.plan,
     constraints,
     feasibility,
     feasibilityUnavailable,
@@ -111,6 +119,8 @@ export function buildSuccessfulPlanResponse({
       source: geocode.source,
       timestamp,
     } : null,
+    stops: stops.map((stop) => ({ ...stop, timestamp })),
+    stopsUnresolvedReason,
     route: route ? {
       distanceMeters: route.distanceMeters,
       durationSeconds: route.durationSeconds,
@@ -127,6 +137,7 @@ planRouter.post("/", async (request, response) => {
     return response.status(400).json({ error: "Invalid request", details: parsed.error.issues });
   }
 
+  const startedAt = Date.now();
   try {
     const extractionModel = createGeminiAdapter();
     const orchestrationModel = createGeminiAdapter();
@@ -151,7 +162,7 @@ planRouter.post("/", async (request, response) => {
     const extractionFailed = !constraintsResult.ok;
 
     const geocode = orchestrated.toolResults?.find(({ tool }) => tool === "geocode_place")?.result;
-    const route = orchestrated.toolResults?.find(({ tool }) => tool === "compute_route")?.result;
+    const directRoute = orchestrated.toolResults?.find(({ tool }) => tool === "compute_route")?.result;
     const timestamp = new Date().toISOString();
 
     if (orchestrated.type === "question") {
@@ -161,6 +172,27 @@ planRouter.post("/", async (request, response) => {
         promptVersion: PROMPT_VERSIONS,
       });
     }
+
+    // Use only the time left in the request budget; if it runs out, the
+    // lower-bound check below still gives the user an answer.
+    let multiStop = null;
+    if (constraints?.stops.length > 0 && geocode && parsed.data.origin) {
+      multiStop = await withDeadline(
+        resolveMultiStopRoute({
+          registry,
+          origin: parsed.data.origin,
+          destination: geocode,
+          stops: constraints.stops,
+        }),
+        Math.max(0, PLANNING_DEADLINE_MS - (Date.now() - startedAt)),
+      ).catch(() => ({
+        resolved: false,
+        stops: [],
+        route: null,
+        reason: "Finding the stops took too long.",
+      }));
+    }
+    const route = multiStop?.route ?? directRoute;
 
     const now = new Date();
     let feasibility = null;
@@ -172,7 +204,18 @@ planRouter.post("/", async (request, response) => {
     const unknownStops = constraints?.stops
       ?.filter((stop) => !Object.hasOwn({ gas: true, pharmacy: true, coffee: true }, stop.type))
       .map((stop) => stop.type) ?? [];
-    if (constraints?.stops?.length > 0 && route) {
+    if (multiStop?.resolved) {
+      feasibilityUnavailable = false;
+      if (constraints.deadlineMinutesFromNow) {
+        feasibility = checkDeadlineFeasibility({
+          now,
+          deadline: new Date(now.getTime() + constraints.deadlineMinutesFromNow * 60000),
+          routeDurationMinutes: route.durationSeconds / 60,
+          stops: constraints.stops,
+          bufferMinutes: 5,
+        });
+      }
+    } else if (constraints?.stops?.length > 0 && route) {
       feasibility = checkMultiStopLowerBound({
         now,
         deadline: constraints.deadlineMinutesFromNow
@@ -205,6 +248,8 @@ planRouter.post("/", async (request, response) => {
       constraintNote: constraints?.note ?? null,
       geocode,
       route,
+      stops: multiStop?.stops,
+      stopsUnresolvedReason: multiStop?.reason,
       timestamp,
     }));
   } catch (error) {

@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mockMapsAdapter } from "../maps/mock.js";
 
 process.env.MAPS_PROVIDER = "mock";
 process.env.GEMINI_API_KEY = "test-api-key";
@@ -122,11 +123,11 @@ afterAll(async () => {
   });
 });
 
-async function postPlan(text) {
+async function postPlan(text, origin) {
   const response = await nativeFetch(`${baseUrl}/api/plan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, origin }),
   });
   const body = await response.json();
   return { status: response.status, body };
@@ -141,7 +142,7 @@ describe("POST /api/plan API", () => {
     expect(body.route).toBeTruthy();
     expect(body.promptVersion).toEqual({
       planner: "planner.v2",
-      extraction: "extract.v1",
+      extraction: "extract.v2",
     });
   });
 
@@ -153,7 +154,7 @@ describe("POST /api/plan API", () => {
     expect(body.question).toMatch(/mall/i);
     expect(body.promptVersion).toEqual({
       planner: "planner.v2",
-      extraction: "extract.v1",
+      extraction: "extract.v2",
     });
   });
 
@@ -165,5 +166,39 @@ describe("POST /api/plan API", () => {
     expect(status).toBe(200);
     expect(body.type).toBe("plan");
     expect(body.feasibility.status).toBe("REQUESTED_ITINERARY_EXCEEDS_LOWER_BOUND");
+  });
+
+  describe("with an origin", () => {
+    const origin = { latitude: 47.5615, longitude: -52.7126 };
+
+    it("resolves the stops, routes through them and gives a definite answer", async () => {
+      const { body } = await postPlan("Get gas and pharmacy, then Avalon Mall in 20 minutes", origin);
+
+      expect(body.stops.map(({ name, type }) => [name, type])).toEqual([
+        ["Simulated gas", "gas"], ["Simulated pharmacy", "pharmacy"],
+      ]);
+      expect(body.stops.every(({ source }) => source === "Simulated")).toBe(true);
+      expect(body.route.source).toContain("Simulated");
+      expect(body.route.geometry.coordinates).toEqual([
+        [origin.longitude, origin.latitude],
+        ...body.stops.map(({ coordinates }) => [coordinates.longitude, coordinates.latitude]),
+        [body.destination.coordinates.longitude, body.destination.coordinates.latitude],
+      ]);
+      expect(body.feasibility.feasible).toBe(false);
+      expect(body.feasibility.totalMinutes).toBeCloseTo(body.route.durationSeconds / 60 + 20);
+      expect(body.feasibility.minutesOver).toBeGreaterThan(0);
+      expect(body.stopsUnresolvedReason).toBeNull();
+    });
+
+    it("falls back to the lower bound when a stop cannot be resolved", async () => {
+      const search = vi.spyOn(mockMapsAdapter, "searchNearbyPlaces").mockRejectedValue(new Error("down"));
+      const { body } = await postPlan("Gas and pharmacy, then to Avalon Mall in 20 minutes", origin);
+      search.mockRestore();
+
+      expect(body.stops).toEqual([]);
+      expect(body.stopsUnresolvedReason).toContain("unavailable");
+      expect(body.route.geometry.coordinates).toHaveLength(2);
+      expect(body.feasibility.status).toBe("REQUESTED_ITINERARY_EXCEEDS_LOWER_BOUND");
+    });
   });
 });

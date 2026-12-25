@@ -170,9 +170,8 @@ orchestration or Express routes.
 
 ### Trade-offs
 
-The live HeiGIT/ORS adapter and nearby-place capability are not equivalent to
-the mock. Nearby-place live search is not implemented in the live maps
-adapter. Mock/fixture and scripted evaluations do not verify live provider
+The live HeiGIT adapter is not equivalent to the mock: live nearby search returns
+real OpenStreetMap places within 2 km, while mock places are simulated. Mock/fixture and scripted evaluations do not verify live provider
 behavior or current provider availability.
 
 This application is scoped to Newfoundland/Canada. Live Pelias geocoding is
@@ -221,19 +220,45 @@ for them.
 
 ### Trade-offs
 
-The current single-route calculation does not resolve intermediate stops into
-multiple legs. It may not represent actual multi-stop travel time.
+Stop durations are fixed defaults, so real time spent at a stop may differ.
 
-## Multi-stop lower-bound behavior
+## Multi-stop routing
 
 ### Context
 
-The application has origin/destination route duration and extracted stop
-types, but no verified multi-leg route and stop-order calculation.
+A lower bound could not tell the user whether a trip with stops really fits.
 
 ### Decision
 
-For requests containing stops, use the direct route duration as a lower bound
+Resolve each stop to the closest real place near the origin, then route origin,
+stops in the user's order, and destination in one `compute_route` call. Use that
+duration for a definite feasible/infeasible result. Resolution is all or nothing:
+if one stop fails, use the lower-bound fallback below and say why.
+
+### Rationale
+
+Code, not the model, picks stops from validated tool results, so stops cannot be
+invented. One waypoint call gives a single consistent route and duration.
+
+### Trade-offs
+
+The closest place to the origin is not always the smallest detour, HeiGIT limits
+the search radius to 2 km, and opening hours are ignored. Stop-order optimisation
+is future work.
+
+"Memorial University" is aliased to University Centre because the provider pins
+the full university name about 3 km from the main campus.
+
+## Multi-stop lower-bound fallback
+
+### Context
+
+Sometimes a stop cannot be resolved, leaving only the origin/destination route
+duration and the extracted stop types.
+
+### Decision
+
+For requests with an unresolved stop, use the direct route duration as a lower bound
 plus known stop durations and one buffer. Compare all-stop and mandatory-only
 totals and report one of:
 

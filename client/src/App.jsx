@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { CircleMarker, MapContainer, Polyline, TileLayer, useMap } from 'react-leaflet'
-import { distanceFromRouteMeters } from './routeDistance.js'
+import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { countVisitedStops, distanceFromRouteMeters } from './routeDistance.js'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
@@ -43,11 +43,19 @@ function App() {
   const offRouteCountRef = useRef(0)
   const recalculatingRef = useRef(false)
   const simulationIndexRef = useRef(0)
+  const visitedStopsRef = useRef(0)
+  const lastOnRouteRef = useRef(null)
   const planRef = useRef(plan)
 
   useEffect(() => {
     planRef.current = plan
   }, [plan])
+
+  const resetProgress = () => {
+    visitedStopsRef.current = 0
+    lastOnRouteRef.current = null
+    simulationIndexRef.current = 0
+  }
 
   const submitPlan = async (event) => {
     event.preventDefault()
@@ -82,6 +90,7 @@ function App() {
         throw new Error(data.message || data.error || 'Planning failed')
       }
 
+      resetProgress()
       setPlan(data)
       setPlanStatus('ready')
       sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
@@ -137,6 +146,7 @@ function App() {
       }
 
       const timestamp = new Date().toISOString()
+      resetProgress()
       setPlan({
         type: 'plan',
         destination: {
@@ -240,6 +250,9 @@ function App() {
         body: JSON.stringify({
           coordinates: [
             [fromPosition[1], fromPosition[0]],
+            ...(currentPlan.stops ?? [])
+              .slice(visitedStopsRef.current)
+              .map(({ coordinates }) => [coordinates.longitude, coordinates.latitude]),
             [
               currentPlan.destination.coordinates.longitude,
               currentPlan.destination.coordinates.latitude,
@@ -290,6 +303,13 @@ function App() {
       }
     } else {
       offRouteCountRef.current = 0
+      visitedStopsRef.current = countVisitedStops(
+        planRef.current.stops ?? [],
+        visitedStopsRef.current,
+        lastOnRouteRef.current,
+        nextPosition,
+      )
+      lastOnRouteRef.current = nextPosition
       setOffRouteStatus(`On route (${Math.round(distance)} m from line)`)
     }
   }
@@ -450,6 +470,24 @@ function App() {
               </>
             )}
           </dl>
+          {plan.stops?.length > 0 && (
+            <>
+              <h3>Stops</h3>
+              <ol>
+                {plan.stops.map((stop, index) => (
+                  <li key={index}>
+                    <strong>{stop.name}</strong> ({stop.type}, {stop.priority}) · {stop.source}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          {plan.stopsUnresolvedReason && (
+            <p>
+              {plan.stopsUnresolvedReason} The route shown goes straight to the destination,
+              and any time check is a lower-bound estimate.
+            </p>
+          )}
           {plan.feasibility && (
             <section className="constraint-result" aria-live="polite">
               {plan.feasibility.status === 'DEFINITIVELY_INFEASIBLE' && (
@@ -483,12 +521,14 @@ function App() {
                   <p>{plan.feasibility.feasible
                     ? `${Math.max(0, plan.feasibility.minutesSpare ?? 0)} spare minutes.`
                     : `${plan.feasibility.minutesOver} minutes over the deadline.`}</p>
+                  {plan.feasibility.alternatives?.length > 0 && (
+                    <p>{plan.feasibility.alternatives.join('. ')}.</p>
+                  )}
                 </>
               )}
-              {plan.constraints?.stops?.length > 0 && (
+              {plan.constraints?.stops?.length > 0 && !plan.stops?.length && (
                 <p>
-                  Stops: {plan.constraints.stops.map((stop) => `${stop.type} (${stop.priority})`).join(', ')}.
-                  {' '}Nearby places: <strong>Simulated</strong> in mock/demo mode.
+                  Requested stops: {plan.constraints.stops.map((stop) => `${stop.type} (${stop.priority})`).join(', ')}.
                 </p>
               )}
             </section>
@@ -550,6 +590,18 @@ function App() {
               pathOptions={{ color: '#16a34a', fillOpacity: 0.9 }}
             />
           )}
+          {plan?.stops?.map((stop, index) => (
+            <CircleMarker
+              key={index}
+              center={[stop.coordinates.latitude, stop.coordinates.longitude]}
+              radius={8}
+              pathOptions={{ color: '#ea580c', fillOpacity: 0.9 }}
+            >
+              <Tooltip permanent direction="top" offset={[0, -8]}>
+                {index + 1}. {stop.name}
+              </Tooltip>
+            </CircleMarker>
+          ))}
           {plan?.route?.geometry?.coordinates && (
             <Polyline
               positions={plan.route.geometry.coordinates.map(([longitude, latitude]) => [latitude, longitude])}
@@ -558,7 +610,9 @@ function App() {
           )}
         </MapContainer>
         <div className="map-source">
-          OpenStreetMap tiles · {isSimulated ? 'Simulated position' : position ? 'Browser location' : 'Fallback map'} · just now
+          OpenStreetMap tiles · {isSimulated ? 'Simulated position' : position ? 'Browser location' : 'Fallback map'}
+          {plan?.route && ` · Route: ${plan.route.source}`}
+          {plan?.stops?.length > 0 && ` · Stops: ${plan.stops[0].source}`} · just now
         </div>
       </section>
     </main>

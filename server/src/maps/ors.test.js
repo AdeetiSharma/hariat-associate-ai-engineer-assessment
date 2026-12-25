@@ -134,13 +134,13 @@ describe("ORS maps adapter", () => {
   });
 
   it("returns all candidates instead of the first result when nothing matches exactly", async () => {
-    mockFeatures("Memorial University Sign", "Memorial University of Newfoundland and Labrador");
-    const result = await orsMapsAdapter.geocodePlace("Memorial University");
+    mockFeatures("Avalon Street", "Avalon Terrace");
+    const result = await orsMapsAdapter.geocodePlace("Avalon");
 
     expect(result).not.toHaveProperty("name");
     expect(result.candidates.map(({ name }) => name)).toEqual([
-      "Memorial University Sign, NL, Canada",
-      "Memorial University of Newfoundland and Labrador, NL, Canada",
+      "Avalon Street, NL, Canada",
+      "Avalon Terrace, NL, Canada",
     ]);
   });
 
@@ -155,5 +155,71 @@ describe("ORS maps adapter", () => {
   it("does not match a local place when another city was requested", async () => {
     mockFeatures("Avalon Mall");
     expect((await orsMapsAdapter.geocodePlace("Avalon Mall, Toronto")).candidates).toHaveLength(1);
+  });
+
+  it("searches HeiGIT POIs by category and converts them to places", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        features: [
+          { geometry: { coordinates: [-52.7129, 47.5587] }, properties: { osm_id: 1, osm_type: 2, osm_tags: { name: "Irving" } } },
+          { geometry: { coordinates: [-52.72, 47.56] }, properties: { osm_id: 2, osm_type: 1 } },
+        ],
+      }),
+    });
+
+    const result = await orsMapsAdapter.searchNearbyPlaces({
+      latitude: 47.5615, longitude: -52.7126, category: "gas", radiusMeters: 5000,
+    });
+
+    const [url, options] = fetchSpy.mock.calls[0];
+    expect(url).toMatch(/\/openpoiservice\/v0\/pois$/);
+    expect(JSON.parse(options.body)).toMatchObject({
+      geometry: { geojson: { coordinates: [-52.7126, 47.5615] }, buffer: 2000 },
+      filters: { category_ids: [596] },
+      limit: 5,
+    });
+    expect(result).toEqual({
+      source: "HeiGIT OpenPOIService",
+      places: [
+        { name: "Irving", latitude: 47.5587, longitude: -52.7129, providerPlaceId: "osm:2:1" },
+        { name: "Unnamed gas stop", latitude: 47.56, longitude: -52.72, providerPlaceId: "osm:1:2" },
+      ],
+    });
+  });
+
+  it("reports nearby-search failures and unsupported categories", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: false, status: 404 });
+    const near = { latitude: 47.5615, longitude: -52.7126 };
+
+    await expect(orsMapsAdapter.searchNearbyPlaces({ ...near, category: "museum" })).rejects.toThrow("museum");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await expect(orsMapsAdapter.searchNearbyPlaces({ ...near, category: "gas" })).rejects.toThrow("(404)");
+  });
+
+  it.each(["Memorial University", "Memorial University of Newfoundland, St. John's"])(
+    "looks up the main campus for %j",
+    async (text) => {
+      const fetchSpy = mockFeatures("University", "University Centre");
+      expect((await orsMapsAdapter.geocodePlace(text)).name).toBe("University Centre, NL, Canada");
+      expect(new URL(fetchSpy.mock.calls[0][0].toString()).searchParams.get("text")).toMatch(/^University Centre, St\. John's/);
+    },
+  );
+
+  it("picks the nearest exact match when several cities share the name", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        features: [
+          { geometry: { coordinates: [-119.39573, 49.940944] }, properties: { name: "University Centre", label: "University Centre, Kelowna, BC, Canada" } },
+          { geometry: { coordinates: [-52.735044, 47.573044] }, properties: { name: "University Centre", label: "University Centre, NL, Canada" } },
+        ],
+      }),
+    });
+
+    expect((await orsMapsAdapter.geocodePlace("Memorial University")).name).toBe("University Centre, NL, Canada");
   });
 });

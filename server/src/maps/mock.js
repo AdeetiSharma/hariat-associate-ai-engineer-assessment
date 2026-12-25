@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const SIMULATED_SOURCE = "Simulated";
+// Each category gets its own spot so simulated stops do not overlap.
+const NEARBY_OFFSETS = {
+  gas: [0.005, 0.005],
+  pharmacy: [0.008, -0.005],
+  coffee: [-0.004, 0.008],
+};
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 const fixturesDirectory = resolve(moduleDirectory, "../../../evals/fixtures");
 
@@ -50,14 +56,15 @@ export const mockMapsAdapter = {
   },
 
   async searchNearbyPlaces({ latitude, longitude, category }) {
+    const [latitudeOffset, longitudeOffset] = NEARBY_OFFSETS[category] ?? [0.01, 0.01];
     return {
       source: SIMULATED_SOURCE,
       places: [
         {
           name: `Simulated ${category ?? "point of interest"}`,
-          latitude: latitude + 0.01,
-          longitude: longitude + 0.01,
-          providerPlaceId: "simulated-nearby-1",
+          latitude: latitude + latitudeOffset,
+          longitude: longitude + longitudeOffset,
+          providerPlaceId: `simulated-nearby-${category ?? "place"}`,
         },
       ],
     };
