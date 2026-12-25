@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { haversineMeters } from "../maps/distance.js";
 import { PLANNER_PROMPT_V2, PROMPT_VERSIONS, renderPrompt } from "./prompts.js";
+import { isStopCategory } from "./tools/geocodePlace.js";
 
 export { PROMPT_VERSIONS };
 
@@ -26,6 +28,8 @@ const proposalSchema = z.union([toolCallSchema, questionSchema, planSchema]);
 
 export const MAX_ORCHESTRATOR_STEPS = 6;
 export const MAX_TOOL_RETRIES = 2;
+export const MAX_DESTINATION_DISTANCE_METERS = 100000;
+const MAX_CANDIDATES_IN_QUESTION = 5;
 
 function planHasEvidence(plan, toolResults) {
   const planText = `${plan.summary} ${plan.steps.join(" ")}`.toLowerCase();
@@ -98,7 +102,31 @@ function summarizeToolResult(tool, result) {
 
 function isAmbiguousPlace(text) {
   const normalized = text.trim().toLowerCase().replace(/[?.!]$/, "");
-  return /^(?:the |a )?(mall|gas station|coffee shop|pharmacy)$/.test(normalized);
+  return /^(?:the |a )?mall$/.test(normalized);
+}
+
+function hasValidOrigin(origin) {
+  return Number.isFinite(origin?.latitude) && Number.isFinite(origin?.longitude);
+}
+
+// Returns a question for the user when a geocoding result must not be planned to:
+// it is too far from the origin, or the provider found no exact match.
+function geocodeClarification(result, origin) {
+  const places = result.candidates ?? [result];
+  const nearby = hasValidOrigin(origin)
+    ? places.filter((place) => haversineMeters(
+      [origin.longitude, origin.latitude],
+      [place.longitude, place.latitude],
+    ) <= MAX_DESTINATION_DISTANCE_METERS)
+    : places;
+
+  if (nearby.length === 0) {
+    return `I found ${places[0].name}, which is far away. Did you mean somewhere near you?`;
+  }
+  if (!result.candidates) return null;
+
+  const names = [...new Set(nearby.map((place) => place.name))].slice(0, MAX_CANDIDATES_IN_QUESTION);
+  return `I couldn't find an exact match. Did you mean one of these: ${names.join("; ")}? Please reply with the full name.`;
 }
 
 function buildPrompt(text, transcript, origin) {
@@ -113,7 +141,7 @@ function buildPrompt(text, transcript, origin) {
     transcript: untrustedTranscript,
   });
   if (origin) {
-    return `${prompt}\nThe user's current location is already known; the server computes routes from it automatically. Never ask for the starting location. For stop categories like gas, pharmacy or coffee, geocode the destination and return a plan; the server checks the deadline and stops deterministically.`;
+    return `${prompt}\nThe user's current location is already known; the server computes routes from it automatically. Never ask for the starting location. For stop categories like gas, pharmacy or coffee, geocode only the destination (never pass a stop category to geocode_place) and return a plan; the server checks the deadline and stops deterministically.`;
   }
   return prompt;
 }
@@ -132,6 +160,7 @@ export async function runTripOrchestrator({
 
   let transcript = "";
   const toolRetries = new Map();
+  let stopCategoryRejections = 0;
   let hasSuccessfulTool = false;
   const toolResults = [];
 
@@ -168,6 +197,20 @@ export async function runTripOrchestrator({
 
     const tool = registry.get(proposal.tool);
 
+    if (proposal.tool === "geocode_place" &&
+        typeof proposal.arguments.text === "string" &&
+        isStopCategory(proposal.arguments.text)) {
+      stopCategoryRejections += 1;
+      if (stopCategoryRejections > maxRetries) {
+        return {
+          type: "question",
+          question: "Which specific destination do you want to go to? Please provide its name or address.",
+        };
+      }
+      transcript += "\nTool geocode_place rejected: the text is only a stop category. Geocode only the destination; if there is no specific destination, ask a clarification question.";
+      continue;
+    }
+
     try {
       if (proposal.tool === "geocode_place" &&
           typeof proposal.arguments.text === "string" &&
@@ -184,15 +227,18 @@ export async function runTripOrchestrator({
       }
 
       const result = await registry.execute(proposal.tool, parsedArgs.data);
+      if (proposal.tool === "geocode_place") {
+        const question = geocodeClarification(result, origin);
+        if (question) return { type: "question", question };
+      }
+
       transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(summarizeToolResult(proposal.tool, result))}`;
       toolRetries.delete(proposal.tool);
       hasSuccessfulTool = true;
       toolResults.push({ tool: proposal.tool, args: parsedArgs.data, result });
 
       if (proposal.tool === "geocode_place" &&
-          origin &&
-          Number.isFinite(origin.latitude) &&
-          Number.isFinite(origin.longitude)) {
+          hasValidOrigin(origin)) {
         try {
           const route = await registry.execute("compute_route", {
             coordinates: [

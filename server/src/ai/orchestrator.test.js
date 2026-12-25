@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runTripOrchestrator } from "./orchestrator.js";
 import { createToolRegistry } from "./tools/index.js";
 import { mockMapsAdapter } from "../maps/mock.js";
@@ -218,5 +218,92 @@ describe("trip orchestrator", () => {
 
     expect(prompts.join("\n")).not.toContain("geometry");
     expect(prompts.join("\n")).not.toContain(JSON.stringify(geometryCoordinates));
+  });
+
+  describe("geocoding safeguards", () => {
+    const origin = { latitude: 47.5615, longitude: -52.7126 };
+    const avalon = { name: "Avalon Mall, NL, Canada", latitude: 47.561377, longitude: -52.754352, providerPlaceId: null };
+    const toronto = { name: "Pharmacy Place, Toronto, ON, Canada", latitude: 43.7, longitude: -79.3, providerPlaceId: null };
+    const geocodeCall = (text) => ({ type: "tool_call", tool: "geocode_place", arguments: { text } });
+    const avalonPlan = { type: "plan", plan: { summary: "Go to Avalon Mall", steps: ["Avalon Mall"] } };
+
+    function setup(geocodeResult) {
+      const geocodePlace = vi.fn(async () => ({ source: "Test", ...geocodeResult }));
+      const computeRoute = vi.fn(mockMapsAdapter.computeRoute);
+      return {
+        geocodePlace,
+        computeRoute,
+        registry: createToolRegistry({ mapsAdapter: { ...mockMapsAdapter, geocodePlace, computeRoute } }),
+      };
+    }
+
+    it("asks instead of routing to a destination more than 100 km away", async () => {
+      const { registry, computeRoute } = setup(toronto);
+      const result = await runTripOrchestrator({
+        text: "Take me to Pharmacy Place", model: fakeModel([geocodeCall("Pharmacy Place")]), registry, origin,
+      });
+
+      expect(result).toEqual({
+        type: "question",
+        question: "I found Pharmacy Place, Toronto, ON, Canada, which is far away. Did you mean somewhere near you?",
+      });
+      expect(computeRoute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["just under", 0.89, "plan"],
+      ["just over", 0.91, "question"],
+    ])("applies the 100 km limit %s the boundary", async (_label, latitudeOffset, expected) => {
+      const { registry } = setup({ ...avalon, longitude: origin.longitude, latitude: origin.latitude + latitudeOffset });
+      const result = await runTripOrchestrator({
+        text: "Take me to Avalon Mall", model: fakeModel([geocodeCall("Avalon Mall"), avalonPlan]), registry, origin,
+      });
+
+      expect(result.type).toBe(expected);
+    });
+
+    it("lists only nearby candidates when there is no exact match", async () => {
+      const { registry, computeRoute } = setup({ candidates: [toronto, avalon] });
+      const result = await runTripOrchestrator({
+        text: "Take me to Avalon", model: fakeModel([geocodeCall("Avalon")]), registry, origin,
+      });
+
+      expect(result.type).toBe("question");
+      expect(result.question).toContain("Avalon Mall, NL, Canada");
+      expect(result.question).not.toContain("Toronto");
+      expect(computeRoute).not.toHaveBeenCalled();
+    });
+
+    it("says the result is far away when every candidate is distant", async () => {
+      const { registry } = setup({ candidates: [toronto] });
+      const result = await runTripOrchestrator({
+        text: "Take me to Pharmacy", model: fakeModel([geocodeCall("Pharmacy Pl")]), registry, origin,
+      });
+
+      expect(result.question).toMatch(/Pharmacy Place, Toronto.*far away/);
+    });
+
+    it("rejects stop categories and continues to the destination", async () => {
+      const { registry, geocodePlace } = setup(avalon);
+      const result = await runTripOrchestrator({
+        text: "Visit gas and pharmacy, and arrive at Avalon Mall",
+        model: fakeModel([geocodeCall("gas"), geocodeCall("pharmacy"), geocodeCall("Avalon Mall"), avalonPlan]),
+        registry,
+        origin,
+      });
+
+      expect(result.type).toBe("plan");
+      expect(geocodePlace.mock.calls).toEqual([["Avalon Mall"]]);
+    });
+
+    it("asks for a destination when the model only proposes stop categories", async () => {
+      const { registry, geocodePlace } = setup(avalon);
+      const result = await runTripOrchestrator({
+        text: "Take me to a pharmacy", model: fakeModel([geocodeCall("pharmacy")]), registry, origin,
+      });
+
+      expect(result.type).toBe("question");
+      expect(geocodePlace).not.toHaveBeenCalled();
+    });
   });
 });

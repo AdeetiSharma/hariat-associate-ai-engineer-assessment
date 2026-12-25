@@ -42,7 +42,15 @@ mapsRouter.post("/geocode", async (request, response) => {
   if (!input) return;
 
   try {
-    response.json(await adapter().geocodePlace(input.text));
+    const result = await adapter().geocodePlace(input.text);
+    if (result.candidates) {
+      const names = [...new Set(result.candidates.map(({ name }) => name))].slice(0, 5);
+      return response.status(409).json({
+        error: `No exact match. Did you mean: ${names.join("; ")}? Enter the full name.`,
+        candidates: result.candidates,
+      });
+    }
+    response.json(result);
   } catch (error) {
     if (error?.code === "NOT_FOUND") {
       return response.status(404).json({

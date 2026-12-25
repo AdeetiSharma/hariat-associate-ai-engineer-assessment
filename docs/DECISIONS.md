@@ -184,8 +184,12 @@ or Canada is not established.
 Live geocoding returned 'Avalon Street' as the first result for
 'Avalon Mall'. Gemini noticed the mismatch and asked for confirmation instead
 of planning to the wrong place. The fix was deterministic: the ORS adapter now
-prefers an exact name match among provider candidates, falling back to the
-first result. Lesson: the model can flag bad evidence, but code must fix it.
+requests up to 10 candidates and prefers an exact name match. With no exact
+match it returns the candidates, and the user is asked instead of silently
+getting the first result. Destinations over 100 km from the origin also trigger
+a clarification instead of a route, and stop categories (gas, pharmacy, coffee)
+are rejected by code in `geocode_place`. Lesson: the model can flag bad
+evidence, but code must fix it.
 
 ## Deterministic deadline feasibility
 

@@ -47,4 +47,20 @@ describe("AI tool registry", () => {
     expect(result.source).toContain("Simulated");
     expect(result.places).toHaveLength(1);
   });
+
+  it.each(["gas", "Pharmacy", "the nearest coffee shop", "gas station near me", "gas, pharmacy and coffee"])(
+    "rejects the stop category %j in geocode_place",
+    async (text) => {
+      await expect(registry.execute("geocode_place", { text })).rejects.toThrow(
+        'Invalid arguments for "geocode_place"',
+      );
+    },
+  );
+
+  it.each(["Metro Pharmacy", "Pharmacy Place", "Avalon Mall", "Jumping Bean Coffee"])(
+    "allows the specific place %j in geocode_place",
+    (text) => {
+      expect(registry.get("geocode_place").argumentsSchema.safeParse({ text }).success).toBe(true);
+    },
+  );
 });

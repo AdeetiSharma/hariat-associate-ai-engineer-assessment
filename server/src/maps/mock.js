@@ -1,3 +1,4 @@
+import { haversineMeters } from "./distance.js";
 import { assertMapsAdapter } from "./mapsAdapter.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -6,18 +7,6 @@ import { dirname, resolve } from "node:path";
 const SIMULATED_SOURCE = "Simulated";
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 const fixturesDirectory = resolve(moduleDirectory, "../../../evals/fixtures");
-
-function haversineMeters([longitudeA, latitudeA], [longitudeB, latitudeB]) {
-  const earthRadius = 6371000;
-  const latitudeDelta = ((latitudeB - latitudeA) * Math.PI) / 180;
-  const longitudeDelta = ((longitudeB - longitudeA) * Math.PI) / 180;
-  const a =
-    Math.sin(latitudeDelta / 2) ** 2 +
-    Math.cos((latitudeA * Math.PI) / 180) *
-      Math.cos((latitudeB * Math.PI) / 180) *
-      Math.sin(longitudeDelta / 2) ** 2;
-  return 2 * earthRadius * Math.asin(Math.sqrt(a));
-}
 
 function readFixture(name) {
   const fixture = readFileSync(resolve(fixturesDirectory, name), "utf8");

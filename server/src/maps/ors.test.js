@@ -112,4 +112,48 @@ describe("ORS maps adapter", () => {
       longitude: -52.754352,
     });
   });
+
+  function mockFeatures(...names) {
+    process.env.ORS_API_KEY = "test-key";
+    return vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        features: names.map((name, index) => ({
+          geometry: { coordinates: [-52.7 - index / 100, 47.5] },
+          properties: { name, label: `${name}, NL, Canada`, gid: `place-${index}` },
+        })),
+      }),
+    });
+  }
+
+  it("requests up to 10 candidates", async () => {
+    const fetchSpy = mockFeatures("Avalon Mall");
+    await orsMapsAdapter.geocodePlace("Avalon Mall");
+
+    expect(new URL(fetchSpy.mock.calls[0][0].toString()).searchParams.get("size")).toBe("10");
+  });
+
+  it("returns all candidates instead of the first result when nothing matches exactly", async () => {
+    mockFeatures("Memorial University Sign", "Memorial University of Newfoundland and Labrador");
+    const result = await orsMapsAdapter.geocodePlace("Memorial University");
+
+    expect(result).not.toHaveProperty("name");
+    expect(result.candidates.map(({ name }) => name)).toEqual([
+      "Memorial University Sign, NL, Canada",
+      "Memorial University of Newfoundland and Labrador, NL, Canada",
+    ]);
+  });
+
+  it.each(["Avalon Mall, St. John's", "avalon mall, NL, Canada", "Avalon Mall, St. John’s, Newfoundland and Labrador"])(
+    "treats the local qualifier in %j as an exact match",
+    async (text) => {
+      mockFeatures("Avalon Street", "Avalon Mall");
+      expect((await orsMapsAdapter.geocodePlace(text)).name).toBe("Avalon Mall, NL, Canada");
+    },
+  );
+
+  it("does not match a local place when another city was requested", async () => {
+    mockFeatures("Avalon Mall");
+    expect((await orsMapsAdapter.geocodePlace("Avalon Mall, Toronto")).candidates).toHaveLength(1);
+  });
 });
