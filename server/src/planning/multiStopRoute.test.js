@@ -78,13 +78,13 @@ describe("resolveMultiStopRoute", () => {
   });
 
   it("routes through the stops in the fastest order and explains it", async () => {
-    const { run, computeRoute } = setup({ gas: [place("Near Gas", 0.002)], coffee: [place("Cafe", 0.004)] });
+    const { run, computeRoute } = setup({ gas: [place("Near Gas", 0.002)], coffee: [place("Cafe", 0.006)] });
     const result = await run("coffee", "gas");
 
     expect(result.stops.map(({ name }) => name)).toEqual(["Near Gas", "Cafe"]);
     expect(computeRoute.mock.calls[0][0].coordinates[1]).toEqual([origin.longitude, origin.latitude + 0.002]);
     expect(result.stopOrder).toMatchObject({ reordered: true });
-    expect(result.stopOrder.reason).toMatch(/^Reordered to save \d+ sec: gas before coffee\.$/);
+    expect(result.stopOrder.reason).toMatch(/^Reordered to save 1 min: gas before coffee\.$/);
   });
 
   it("still routes in the user's order when travel times are unavailable", async () => {

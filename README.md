@@ -27,8 +27,9 @@ provider data and lower-bound fallback estimates are identified explicitly.
 - Mock fixture geocoding and route replay plus a HeiGIT/ORS adapter.
 - Nearby-place search for gas, pharmacy and coffee: live through HeiGIT
   OpenPOIService, or simulated in mock mode.
-- Multi-stop routing through 2-3 stops in the fastest order, with the reason
-  shown. The user's order is kept when the request says "then", "after" or similar.
+- Multi-stop routing through the requested stops. Trips with 2-3 stops are
+  reordered when that saves at least 1 minute, with the reason shown. The user's
+  order is kept when the request says "then", "after" or similar.
 - Exact drop advice for infeasible trips, such as "Drop pharmacy and coffee to
   arrive with 3 min to spare."
 - Deadline feasibility for single route calculations:
@@ -46,11 +47,12 @@ Implemented features currently in the repository include:
 
 - natural-language request entry and clarification;
 - Gemini/allow-listed tool orchestration;
-- geocoding, maps route display, ETA/distance, and multi-stop input surfaces;
+- geocoding, route display with named stop markers, ETA/distance, and multi-stop
+  routing with stop ordering;
 - browser location and live/off-route handling;
 - PostgreSQL trip Confirm/history/delete;
 - mock and live maps-adapter paths;
-- deterministic deadline checks and limited constraint UI;
+- deterministic deadline checks with exact advice on which stops to drop;
 - prompt-injection demonstration and evaluation suite.
 
 Current acceptance coverage:
@@ -75,7 +77,7 @@ not an AI coding tool for this repository.
 **What I designed:** I designed the application architecture and user flow,
 chose the Gemini/tool allow-list approach, maps/provider adapters,
 PostgreSQL trip flow, mock fixtures, constraint/assessment trade-offs,
-and privacy choices. I reviewed AI-assisted code, asked for explanations,
+and privacy choices. I reviewed AI-assisted code,
 requested corrections, and made the project decisions.
 
 **What I verified:** I ran and/or reviewed the repository's Vitest server
@@ -203,8 +205,8 @@ are fake-model/fixture evaluations and must not be read as live-model evidence.
 - “Take me to Avalon Mall”
 - “Take me to the mall” (should request clarification)
 - “Visit gas, pharmacy and coffee, and arrive at Avalon Mall in 20 minutes”
-  (finds each stop, picks the fastest order, checks the deadline, and suggests
-  what to drop)
+  (finds each stop, reorders them if that saves at least 1 minute, checks the
+  deadline, and suggests what to drop)
 - Provider/model outage (manual address fallback should be available)
 
 ## REST API
@@ -218,7 +220,7 @@ errors generally use `400 {"error":"Invalid request","details":[...]}`.
 Request:
 
 ```json
-{"text":"Take me to Avalon Mall","origin":{"latitude":47.561377,"longitude":-52.754352}}
+{"text":"Take me to Avalon Mall","origin":{"latitude":47.5615,"longitude":-52.7126}}
 ```
 
 Example response:
@@ -233,11 +235,11 @@ Example response:
   "feasibilityUnavailable":false,
   "unknownStops":[],
   "constraintNote":null,
-  "destination":{"name":"Avalon Mall","coordinates":{"latitude":47.5605,"longitude":-52.7126},"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"},
+  "destination":{"name":"Avalon Mall, NL, Canada","coordinates":{"latitude":47.561377,"longitude":-52.754352},"source":"Simulated (Avalon fixture replay)","timestamp":"2026-01-01T12:00:00.000Z"},
   "stops":[],
   "stopsUnresolvedReason":null,
   "stopOrder":null,
-  "route":{"distanceMeters":3859.8,"durationSeconds":384.7,"source":"Simulated","timestamp":"2026-01-01T12:00:00.000Z"}
+  "route":{"distanceMeters":3132.9,"durationSeconds":375.9,"geometry":{"type":"LineString","coordinates":[[-52.7126,47.5615],[-52.754352,47.561377]]},"source":"Simulated (deterministic straight-line estimate)","timestamp":"2026-01-01T12:00:00.000Z"}
 }
 ```
 
@@ -258,12 +260,13 @@ Request: `{"text":"Avalon Mall"}`
 Response:
 
 ```json
-{"source":"Simulated (Avalon fixture replay)","name":"Avalon Mall","latitude":47.5605,"longitude":-52.7126,"providerPlaceId":"simulated-avalon-fixture"}
+{"source":"Simulated (Avalon fixture replay)","name":"Avalon Mall, NL, Canada","latitude":47.561377,"longitude":-52.754352,"providerPlaceId":"openstreetmap:venue:way/828211725"}
 ```
 
 Mock misses return `404 {"error":"NOT_FOUND","message":"No mock place fixture matched this destination."}`.
-With the live adapter, no exact or single prefix match returns `409` with an `error` message
-listing suggestions and a `candidates` array.
+With the live adapter, the nearest place is used when several share the exact name.
+No exact or single prefix match returns `409` with an `error` message listing
+suggestions and a `candidates` array.
 
 ### `POST /api/maps/nearby`
 
@@ -297,7 +300,7 @@ Response:
 Requires `Idempotency-Key`. Request:
 
 ```json
-{"requestText":"Take me to Avalon Mall","destination":{"name":"Avalon Mall","latitude":47.5605,"longitude":-52.7126,"source":"Simulated"},"stops":[{"name":"Simulated gas","source":"Simulated"}],"route":{"distanceMeters":3859.8,"durationSeconds":384.7}}
+{"requestText":"Get gas and arrive at Avalon Mall","destination":{"name":"Avalon Mall, NL, Canada","latitude":47.561377,"longitude":-52.754352,"source":"Simulated (Avalon fixture replay)"},"stops":[{"name":"Simulated gas","source":"Simulated"}],"route":{"distanceMeters":3859.8,"durationSeconds":384.7}}
 ```
 
 `stops` (in visiting order) and `destination.source` are optional. Unknown fields,
@@ -306,7 +309,7 @@ such as an origin, coordinates for stops, or route geometry, are ignored.
 Response:
 
 ```json
-{"trip":{"id":"00000000-0000-0000-0000-000000000001","status":"confirmed","request_text":"Take me to Avalon Mall","route_distance_meters":3859.8,"route_duration_seconds":384.7,"route_geometry":null,"created_at":"2026-01-01T12:00:00.000Z","stops":[]},"idempotentReplay":false}
+{"trip":{"id":"00000000-0000-0000-0000-000000000001","status":"confirmed","request_text":"Get gas and arrive at Avalon Mall","route_distance_meters":3859.8,"route_duration_seconds":384.7,"route_geometry":null,"created_at":"2026-01-01T12:00:00.000Z","stops":[{"id":"00000000-0000-0000-0000-000000000002","position":0,"place_name":"Simulated gas","provider_place_id":null,"latitude":null,"longitude":null,"source":"Simulated"},{"id":"00000000-0000-0000-0000-000000000003","position":1,"place_name":"Avalon Mall, NL, Canada","provider_place_id":null,"latitude":47.561377,"longitude":-52.754352,"source":"Simulated (Avalon fixture replay)"}]},"idempotentReplay":false}
 ```
 
 Missing `Idempotency-Key` or invalid trip JSON returns `400`; database/save
@@ -317,7 +320,7 @@ failures generally return `500`.
 Example response:
 
 ```json
-{"trips":[{"id":"00000000-0000-0000-0000-000000000001","status":"confirmed","request_text":"Take me to Avalon Mall","route_distance_meters":3859.8,"route_duration_seconds":384.7,"route_geometry":null,"created_at":"2026-01-01T12:00:00.000Z","stops":[]}]}
+{"trips":[{"id":"00000000-0000-0000-0000-000000000001","status":"confirmed","request_text":"Get gas and arrive at Avalon Mall","route_distance_meters":3859.8,"route_duration_seconds":384.7,"route_geometry":null,"created_at":"2026-01-01T12:00:00.000Z","stops":[{"id":"00000000-0000-0000-0000-000000000002","position":0,"place_name":"Simulated gas","provider_place_id":null,"latitude":null,"longitude":null,"source":"Simulated"},{"id":"00000000-0000-0000-0000-000000000003","position":1,"place_name":"Avalon Mall, NL, Canada","provider_place_id":null,"latitude":47.561377,"longitude":-52.754352,"source":"Simulated (Avalon fixture replay)"}]}]}
 ```
 
 ### `DELETE /api/trips/:id`
@@ -368,8 +371,16 @@ The constraint-extraction model call and the trip-orchestration model call are
 independent and are started together. The orchestrator proposes structured
 tool calls. The server checks the allow-list, validates arguments/results with
 Zod, executes through the selected maps adapter, validates tool output, and
-feeds tool results back to the model. The complete planning request has a
-10-second server deadline; the current frontend wait limit is 12 seconds.
+feeds tool results back to the model.
+
+Once the destination and constraints are known, server code (not the model) finds
+the closest place for each stop, compares stop orders using a travel-time matrix,
+routes through the stops in one call, and checks the deadline. If the trip does not
+fit, it works out the fewest preferred stops to drop.
+
+The complete planning request has a 10-second server deadline. If finding the stops
+would exceed it, the response uses the lower-bound estimate instead. The current
+frontend wait limit is 12 seconds.
 
 ## Known limitations
 

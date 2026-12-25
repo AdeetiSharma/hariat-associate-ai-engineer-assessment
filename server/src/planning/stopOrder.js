@@ -1,6 +1,7 @@
 import { DEFAULT_STOP_MINUTES } from "./deadlineFeasibility.js";
 
 export const MAX_REORDERED_STOPS = 3;
+export const MIN_REORDER_SAVING_SECONDS = 60;
 
 const STOP_WORDS = "(?:the |a |an )?(?:gas|fuel|petrol|pharmacy|drug ?store|coffee|caf[eé])";
 const ORDER_WORDS = new RegExp(
@@ -30,15 +31,14 @@ function tripSeconds(matrix, order) {
   return total;
 }
 
-// `order` must be in the user's order; ties keep it.
-function fastestOrder(matrix, order, keepOrder) {
+// `order` must be in the user's order, which is kept unless another order saves
+// at least the minimum.
+function pickOrder(matrix, order, keepOrder) {
   if (keepOrder || order.length < 2 || order.length > MAX_REORDERED_STOPS) return order;
-  return permutations(order).reduce((best, candidate) =>
+  const fastest = permutations(order).reduce((best, candidate) =>
     (tripSeconds(matrix, candidate) < tripSeconds(matrix, best) ? candidate : best));
-}
-
-function describeSaving(seconds) {
-  return seconds < 60 ? `${Math.round(seconds)} sec` : `${Math.round(seconds / 60)} min`;
+  const saving = tripSeconds(matrix, order) - tripSeconds(matrix, fastest);
+  return saving >= MIN_REORDER_SAVING_SECONDS ? fastest : order;
 }
 
 function stopLabels(stops) {
@@ -66,17 +66,17 @@ export function chooseStopOrder({ stops, matrix, keepOrder }) {
   }
   if (!matrix) return kept("Kept your order: travel times for comparing orders were unavailable.");
 
-  const order = fastestOrder(matrix, userOrder, false);
-  const fastest = tripSeconds(matrix, order);
-  if (!Number.isFinite(fastest)) {
+  const order = pickOrder(matrix, userOrder, false);
+  const chosenSeconds = tripSeconds(matrix, order);
+  if (!Number.isFinite(chosenSeconds)) {
     return kept("Kept your order: travel times for comparing orders were unavailable.");
   }
 
-  const userSeconds = tripSeconds(matrix, userOrder);
-  if (userSeconds - fastest < 1) return kept("Your order is already the fastest.");
+  if (order === userOrder) return kept("Your order is already within 1 min of the fastest.");
 
-  const savedSeconds = Number.isFinite(userSeconds) ? userSeconds - fastest : null;
-  const saving = savedSeconds === null ? "to avoid an unroutable leg" : `to save ${describeSaving(savedSeconds)}`;
+  const userSeconds = tripSeconds(matrix, userOrder);
+  const savedSeconds = Number.isFinite(userSeconds) ? userSeconds - chosenSeconds : null;
+  const saving = savedSeconds === null ? "to avoid an unroutable leg" : `to save ${Math.round(savedSeconds / 60)} min`;
   return {
     order,
     reordered: true,
@@ -110,7 +110,7 @@ export function suggestDrops({ stops, matrix, keepOrder, availableMinutes, buffe
     let best = null;
     for (const drop of combinations(droppable, size)) {
       const remaining = all.filter((index) => !drop.includes(index));
-      const driveSeconds = tripSeconds(matrix, fastestOrder(matrix, remaining, keepOrder));
+      const driveSeconds = tripSeconds(matrix, pickOrder(matrix, remaining, keepOrder));
       const stopMinutes = remaining.reduce((total, index) => total + DEFAULT_STOP_MINUTES[stops[index].type], 0);
       const spare = availableMinutes - (driveSeconds / 60 + stopMinutes + bufferMinutes);
       if (spare >= 0 && (best === null || spare > best.spare)) best = { drop, spare };

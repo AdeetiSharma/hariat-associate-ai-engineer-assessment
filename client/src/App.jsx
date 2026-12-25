@@ -26,7 +26,7 @@ function RecenterMap({ center }) {
 function App() {
   const [locationStatus, setLocationStatus] = useState('idle')
   const [position, setPosition] = useState(null)
-  const [requestText, setRequestText] = useState('Take me to Avalon Mall')
+  const [requestText, setRequestText] = useState('')
   const [plan, setPlan] = useState(null)
   const [planStatus, setPlanStatus] = useState('idle')
   const [confirmationMessage, setConfirmationMessage] = useState('')
@@ -424,7 +424,6 @@ function App() {
             id="trip-request"
             value={requestText}
             onChange={(event) => setRequestText(event.target.value)}
-            placeholder="Take me to Avalon Mall"
           />
           <button type="submit" disabled={planStatus === 'loading'}>
             {planStatus === 'loading' ? 'Planning...' : 'Plan trip'}

@@ -164,15 +164,16 @@ development and tests. Unknown mock destinations return structured NOT_FOUND
 rather than fabricated fallback coordinates. Mock nearby-place results and
 mock route values are explicitly simulated.
 
-The live adapter contains HeiGIT/ORS geocoding/directions behavior behind the
-same application boundary. Provider-specific logic is not spread through
+The live adapter contains HeiGIT geocoding, directions, nearby-place search and
+travel-time matrix behavior behind the same application boundary. Provider-specific logic is not spread through
 orchestration or Express routes.
 
 ### Trade-offs
 
 The live HeiGIT adapter is not equivalent to the mock: live nearby search returns
-real OpenStreetMap places within 2 km, while mock places are simulated. Mock/fixture and scripted evaluations do not verify live provider
-behavior or current provider availability.
+real OpenStreetMap places within 2 km, while mock places are simulated.
+Mock/fixture and scripted evaluations do not verify live provider behavior or
+current provider availability.
 
 This application is scoped to Newfoundland/Canada. Live Pelias geocoding is
 always constrained to `boundary.country=CAN` and uses a configurable map-focus
@@ -184,8 +185,10 @@ Live geocoding returned 'Avalon Street' as the first result for
 'Avalon Mall'. Gemini noticed the mismatch and asked for confirmation instead
 of planning to the wrong place. The fix was deterministic: the ORS adapter now
 requests up to 10 candidates and prefers an exact name match, then a whole-word
-prefix match if it is the only one. Otherwise it returns the candidates, and the user is asked instead of silently
-getting the first result. Destinations over 100 km from the origin also trigger
+prefix match if it is the only one. When several places share the exact name, it
+picks the one nearest the map-focus point, because the provider can rank a distant
+city first. Otherwise it returns the candidates, and the user is asked instead of
+silently getting the first result. Destinations over 100 km from the origin also trigger
 a clarification instead of a route, and stop categories (gas, pharmacy, coffee)
 are rejected by code in `geocode_place`. Lesson: the model can flag bad
 evidence, but code must fix it.
@@ -255,7 +258,8 @@ droppable stop does not say which ones actually make the trip fit.
 ### Decision
 
 Make one duration-matrix request, then do the rest in code. With 2-3 stops, try
-every order and take the fastest. Keep the user's order when the request contains
+every order and take the fastest if it saves at least 1 minute; otherwise keep the
+user's order and say so. Keep the user's order when the request contains
 "then", "after", "first", "followed by", "in that order", or "before" ahead of a
 stop. When infeasible, try every combination of `prefer` stops, smallest first.
 
@@ -267,10 +271,11 @@ replaces up to 6 route requests. The model never does this arithmetic.
 
 ### Trade-offs
 
-Any saving of a second or more reorders the trip, so some changes are small. Order
-words are matched anywhere in the text, which can keep the user's order
-unnecessarily but never overrides one they asked for with those words. Matrix
-times can differ slightly from the final route.
+A trip can be up to a minute slower than the best order, in exchange for not
+changing the user's order for a trivial gain. Drop advice uses the same rule, so it
+matches the re-planned trip. Order words are matched anywhere in the text, which
+can keep the user's order unnecessarily but never overrides one they asked for with
+those words. Matrix times can differ slightly from the final route.
 
 ## Multi-stop lower-bound fallback
 
@@ -316,9 +321,9 @@ The application needs confirmed-trip history and deletion.
 ### Decision
 
 Persist confirmed trip metadata, route distance/duration, stop and
-destination data, request text, status, and an idempotency key in PostgreSQL. Confirm
-requests use `Idempotency-Key` so repeated requests can return the existing
-trip.
+destination data, request text, status, and an idempotency key in PostgreSQL.
+Confirm requests use `Idempotency-Key` so repeated requests can return the
+existing trip.
 
 ### Rationale
 
@@ -328,12 +333,17 @@ requests. The trip save API and storage flow omit origin stops and route
 geometry from the privacy-safe save path.
 
 The API accepts request text, destination name/coordinates/source, optional stop
-names and sources, and optional route distance/duration; it does not accept origin or geometry for persistence.
+names and sources, and optional route distance/duration; it does not accept origin
+or geometry for persistence.
 The trip schema stores status, request text, route distance/duration,
 idempotency key, timestamps, and a route-geometry column that is written as
 NULL. Stops are stored in visiting order with their source but no coordinates,
 because they are chosen for being close to the user's origin. The destination is
 stored last, with coordinates; providerPlaceId is currently NULL.
+
+The `stops.source` column was added later. The server adds it to an existing
+database the first time trips are read or saved, so no manual step is needed. A
+migration tool would be the better choice if the schema changes more often.
 
 ### Trade-offs
 
@@ -397,3 +407,6 @@ Prompt versions: planner.v1 -> planner.v2 because the model asked for an origin
 the server already had. Planner v2 makes known-origin handling explicit,
 including never asking for the starting location and leaving deadline/stop
 checks deterministic.
+
+extract.v1 -> extract.v2 because stop order now matters: v2 asks for stops in the
+order the user wants to visit them.

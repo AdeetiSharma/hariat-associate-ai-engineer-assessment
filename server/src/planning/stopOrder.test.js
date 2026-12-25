@@ -44,7 +44,16 @@ describe("chooseStopOrder", () => {
 
   it("keeps the user's order when it is already the fastest", () => {
     const result = chooseStopOrder({ stops: [stop("gas"), stop("pharmacy")], matrix: line(0, 1, 2, 3) });
-    expect(result).toMatchObject({ order: [0, 1], reason: "Your order is already the fastest." });
+    expect(result).toMatchObject({ order: [0, 1], reason: "Your order is already within 1 min of the fastest." });
+  });
+
+  it.each([
+    [59, false, "Your order is already within 1 min of the fastest."],
+    [60, true, "Reordered to save 1 min: pharmacy before gas."],
+  ])("with a %i second saving, reordered is %s", (saving, reordered, reason) => {
+    // Points: origin, gas, pharmacy, destination.
+    const matrix = [[0, 100, 100, 0], [0, 0, 100, 100], [0, 100, 0, 100 + saving], [0, 0, 0, 0]];
+    expect(chooseStopOrder({ stops: [stop("gas"), stop("pharmacy")], matrix })).toMatchObject({ reordered, reason });
   });
 
   it("keeps the user's order when no order is routable or there are too many stops", () => {

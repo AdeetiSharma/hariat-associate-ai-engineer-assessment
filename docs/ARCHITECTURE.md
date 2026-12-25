@@ -142,7 +142,8 @@ or infeasible with minutes over. The model never supplies a stop location.
 
 `server/src/planning/stopOrder.js` decides the order. One duration-matrix request
 covers every pair of points; for 2-3 stops the code compares every order (at most
-6) and picks the fastest, unless the request fixes the order. The same matrix is
+6) and picks the fastest if it saves at least 1 minute, unless the request fixes
+the order. The same matrix is
 used to find the fewest `prefer` stops to drop when a trip is infeasible, choosing
 the most spare time on a tie; `must` stops are never dropped. The matrix is
 server-only: it is not in the model's tool allow-list. If it is unavailable, the
