@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { GeminiAdapter } from "./gemini.js";
 
 describe("GeminiAdapter", () => {
-  it("uses the configured model and a 10-second SDK timeout", async () => {
+  it("uses the configured model and JSON output and a 10-second SDK timeout", async () => {
     const generateContent = vi.fn().mockResolvedValue({ text: "Hello" });
     const adapter = new GeminiAdapter({
       model: "test-flash",
@@ -16,6 +16,7 @@ describe("GeminiAdapter", () => {
       model: "test-flash",
       contents: "Say hello",
       config: {
+        responseMimeType: "application/json",
         httpOptions: { timeout: 10000 },
       },
     });

@@ -15,7 +15,7 @@ flowchart TB
   subgraph S["Express server (trusted: all decisions and checks)"]
     API["REST API<br/>/api/plan · /api/trips · /api/maps"]
     EX["Constraint extraction<br/>prompt extract.v2"]
-    ORCH["Orchestrator loop<br/>prompt planner.v2 · max 6 steps · 2 retries"]
+    ORCH["Orchestrator loop<br/>prompt planner.v3 · max 6 steps · 2 retries"]
     VAL["Allow-list + Zod checks<br/>arguments in · results out"]
     TOOLS["Tool registry<br/>geocode_place · search_nearby_places · compute_route"]
     FEAS["Deadline feasibility<br/>plain code, no AI"]
@@ -59,7 +59,8 @@ proposal is not privileged code or authorization.
    structured tool call, clarification, or plan.
 4. The server checks the proposal against the allow-list, validates arguments,
    executes a registered tool, validates the result, and feeds tool output back
-   to the model.
+   to the model. When the origin is known, the server routes to the destination
+   and finishes the plan itself, without another model call.
 5. The route builds a structured response containing plan, destination, route,
    constraint metadata, unavailable notes, and/or an unknown-stop limitation.
 6. A 10-second overall server deadline bounds the extraction/orchestration
@@ -77,7 +78,7 @@ The default configured model is `gemini-3.1-flash-lite`
 (`GEMINI_MODEL=gemini-3.1-flash-lite` in `.env.example`). The model adapter
 uses the SDK's 10-second per-call HTTP timeout. The repository does not claim
 additional parameters unless explicitly set in code; this adapter only sets
-the model, contents, and HTTP timeout.
+the model, contents, JSON response type, and HTTP timeout.
 
 The prompt strategy uses separate extraction and orchestration calls. Extraction
 asks Gemini for JSON constraints and wraps user text as untrusted data.
@@ -107,6 +108,11 @@ step, plus evidence from successful tool outputs.
 - Tool retry limit: maximum 2 retries per tool.
 
 Retries and timeouts are not cancellation guarantees.
+
+- A place that is not found is not retried; the user is asked instead.
+- Gemini quota errors are not retried, because the provider asks for a wait of up to
+  a minute. The API returns `503` with the wait time and the UI shows it next to the
+  address box.
 
 ## Responsibility boundaries
 
@@ -195,7 +201,7 @@ them. Off-route recalculation keeps the stops that have not been reached yet.
 - Geolocation is requested in the browser.
 - Route/off-route checks compare the current point to the displayed route.
 - A demo position and demo off-route readings can be used for recording.
-- `/api/plan` failure or timeout can expose a manual address fallback.
+- `/api/plan` failure or timeout shows the reason and a manual address fallback.
 - Confirm saves through `/api/trips` and history supports delete.
 
 ## Measured latency/cost and known weaknesses

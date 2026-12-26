@@ -2,6 +2,7 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { createGeminiAdapter } from "../ai/gemini.js";
+import { extractJson } from "../ai/json.js";
 import { runTripOrchestrator } from "../ai/orchestrator.js";
 import { EXTRACT_PROMPT_V2, PROMPT_VERSIONS, renderPrompt } from "../ai/prompts.js";
 import { createToolRegistry } from "../ai/tools/index.js";
@@ -16,7 +17,11 @@ const planRateLimit = rateLimit({
   limit: 20,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: { error: "Too many planning requests", retryAfterSeconds: 600 },
+  message: {
+    error: "Too many planning requests",
+    message: "You have made too many planning requests. Wait up to 10 minutes, or enter an address below.",
+    retryAfterSeconds: 600,
+  },
 });
 
 planRouter.use(planRateLimit);
@@ -32,6 +37,41 @@ export function withDeadline(promise, timeoutMs = PLANNING_DEADLINE_MS) {
     );
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
+}
+
+// Turns a Gemini API error into a message for the user; null for any other error.
+export function describeModelError(error) {
+  if (!Number.isInteger(error?.status)) return null;
+
+  if (error.status !== 429) {
+    return {
+      status: 502,
+      body: {
+        error: "AI service error",
+        message: `The AI service returned an error (${error.status}). Try again, or enter an address below.`,
+      },
+    };
+  }
+
+  if (/PerDay/i.test(error.message)) {
+    return {
+      status: 503,
+      body: {
+        error: "AI service busy",
+        message: "The AI service has reached its daily limit. Enter an address below instead.",
+      },
+    };
+  }
+
+  const retryAfterSeconds = Math.ceil(Number(/retry in ([\d.]+)s/i.exec(error.message)?.[1] ?? 60));
+  return {
+    status: 503,
+    body: {
+      error: "AI service busy",
+      message: `The AI service has reached its per-minute limit. Try again in ${retryAfterSeconds} seconds, or enter an address below.`,
+      retryAfterSeconds,
+    },
+  };
 }
 
 export function requestedFeasibilityCalculation(text, constraints = null) {
@@ -61,10 +101,6 @@ const constraintsSchema = z.object({
     priority: z.enum(["must", "prefer"]),
   })),
 });
-
-function extractJson(text) {
-  return JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
-}
 
 async function extractConstraints(model, text) {
   const response = await model.generate({
@@ -163,6 +199,10 @@ planRouter.post("/", async (request, response) => {
 
     const constraints = constraintsResult.ok ? constraintsResult.constraints : null;
     const extractionFailed = !constraintsResult.ok;
+    // Planning on without the constraints would silently ignore requested stops.
+    if (constraintsResult.error?.status === 429 && requestedFeasibilityCalculation(parsed.data.text)) {
+      throw constraintsResult.error;
+    }
 
     const geocode = orchestrated.toolResults?.find(({ tool }) => tool === "geocode_place")?.result;
     const directRoute = orchestrated.toolResults?.find(({ tool }) => tool === "compute_route")?.result;
@@ -268,9 +308,11 @@ planRouter.post("/", async (request, response) => {
     if (error?.code === "PLANNING_TIMEOUT") {
       return response.status(504).json({
         error: "Planning timeout",
-        message: "Planning exceeded the 10-second server deadline.",
+        message: `Planning took longer than ${PLANNING_DEADLINE_MS / 1000} seconds. Try again, or enter an address below.`,
       });
     }
+    const modelError = describeModelError(error);
+    if (modelError) return response.status(modelError.status).json(modelError.body);
     return response.status(502).json({
       error: "Planning failed",
       message: error instanceof Error ? error.message : "Unknown planning error",

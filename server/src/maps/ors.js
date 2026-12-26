@@ -90,7 +90,7 @@ export const orsMapsAdapter = {
     const data = await response.json();
     const features = (data.features ?? []).filter((feature) => feature.geometry?.coordinates);
     if (features.length === 0) {
-      throw new Error("ORS geocoding returned no place");
+      throw Object.assign(new Error("ORS geocoding returned no place"), { code: "NOT_FOUND" });
     }
 
     const source = "HeiGIT OpenRouteService";

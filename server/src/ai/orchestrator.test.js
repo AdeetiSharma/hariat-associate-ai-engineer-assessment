@@ -188,18 +188,15 @@ describe("trip orchestrator", () => {
         }),
       },
     });
+    const calls = [
+      { tool: "geocode_place", arguments: { text: "Avalon Mall" } },
+      { tool: "compute_route", arguments: { coordinates: geometryCoordinates } },
+    ];
     const model = {
       async generate({ prompt }) {
         prompts.push(prompt);
-        if (prompts.length === 1) {
-          return {
-            text: JSON.stringify({
-              type: "tool_call",
-              tool: "geocode_place",
-              arguments: { text: "Avalon Mall" },
-            }),
-          };
-        }
+        const call = calls[prompts.length - 1];
+        if (call) return { text: JSON.stringify({ type: "tool_call", ...call }) };
         return {
           text: JSON.stringify({
             type: "plan",
@@ -213,11 +210,48 @@ describe("trip orchestrator", () => {
       text: "Take me to Avalon Mall",
       model,
       registry: compactRegistry,
-      origin: { latitude: 47.5605, longitude: -52.7126 },
     });
 
+    expect(prompts.at(-1)).toContain('"pointCount":2');
     expect(prompts.join("\n")).not.toContain("geometry");
     expect(prompts.join("\n")).not.toContain(JSON.stringify(geometryCoordinates));
+  });
+
+  it.each(["tool_call: ", "tool call: ", "```json\n"])("reads a reply that starts with %j", async (prefix) => {
+    const generate = vi.fn(async () => ({
+      text: `${prefix}{"type":"question","question":"Which destination?"}`,
+    }));
+
+    const result = await runTripOrchestrator({ text: "Go somewhere", model: { generate }, registry });
+
+    expect(result.question).toBe("Which destination?");
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses one model call when the origin is known", async () => {
+    const generate = vi.fn(async () => ({
+      text: JSON.stringify({ type: "tool_call", tool: "geocode_place", arguments: { text: "Avalon Mall" } }),
+    }));
+
+    const result = await runTripOrchestrator({
+      text: "Take me to Avalon Mall", model: { generate }, registry, origin: { latitude: 47.5615, longitude: -52.7126 },
+    });
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(result.plan.summary).toBe("Travel to Avalon Mall, NL, Canada");
+    expect(result.toolResults.map(({ tool }) => tool)).toEqual(["geocode_place", "compute_route"]);
+  });
+
+  it("asks instead of retrying when the place does not exist", async () => {
+    const generate = vi.fn(async () => ({
+      text: JSON.stringify({ type: "tool_call", tool: "geocode_place", arguments: { text: "Nowhere Hall" } }),
+    }));
+
+    const result = await runTripOrchestrator({ text: "Take me to Nowhere Hall", model: { generate }, registry });
+
+    expect(result.type).toBe("question");
+    expect(result.question).toContain("Nowhere Hall");
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 
   describe("geocoding safeguards", () => {

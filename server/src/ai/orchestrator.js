@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { haversineMeters } from "../maps/distance.js";
-import { PLANNER_PROMPT_V2, PROMPT_VERSIONS, renderPrompt } from "./prompts.js";
+import { extractJson } from "./json.js";
+import { PLANNER_PROMPT_V3, PROMPT_VERSIONS, renderPrompt } from "./prompts.js";
 import { isStopCategory } from "./tools/geocodePlace.js";
 
 export { PROMPT_VERSIONS };
@@ -56,14 +57,6 @@ function planHasEvidence(plan, toolResults) {
   }
 
   return true;
-}
-
-function extractJson(text) {
-  const cleaned = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "");
-  return JSON.parse(cleaned);
 }
 
 function summarizeToolResult(tool, result) {
@@ -136,7 +129,7 @@ function buildPrompt(text, transcript, origin) {
       "\n</untrusted_data>\n"
     : "";
 
-  const prompt = renderPrompt(PLANNER_PROMPT_V2, {
+  const prompt = renderPrompt(PLANNER_PROMPT_V3, {
     text,
     transcript: untrustedTranscript,
   });
@@ -248,7 +241,13 @@ export async function runTripOrchestrator({
             profile: "driving-car",
           });
           toolResults.push({ tool: "compute_route", result: route });
-          transcript += `\nTool compute_route result: ${JSON.stringify(summarizeToolResult("compute_route", route))}`;
+          // Everything the plan needs is now known, so another model call would
+          // only use up time and the per-minute quota.
+          return {
+            type: "plan",
+            plan: { summary: `Travel to ${result.name}`, steps: [`Travel to ${result.name}`] },
+            toolResults,
+          };
         } catch (routeError) {
           const retries = (toolRetries.get("compute_route") ?? 0) + 1;
           toolRetries.set("compute_route", retries);
@@ -259,6 +258,14 @@ export async function runTripOrchestrator({
         }
       }
     } catch (error) {
+      // Looking up the same place again cannot succeed, so ask instead of retrying.
+      if (error?.code === "NOT_FOUND") {
+        return {
+          type: "question",
+          question: `I couldn't find "${proposal.arguments.text}". Please check the name or give a street address.`,
+        };
+      }
+
       const retries = (toolRetries.get(proposal.tool) ?? 0) + 1;
       toolRetries.set(proposal.tool, retries);
       transcript += `\nTool ${proposal.tool} failed: ${error instanceof Error ? error.message : "unknown error"}`;

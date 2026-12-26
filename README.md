@@ -228,7 +228,7 @@ Example response:
 ```json
 {
   "type":"plan",
-  "promptVersion":{"planner":"planner.v2","extraction":"extract.v2"},
+  "promptVersion":{"planner":"planner.v3","extraction":"extract.v2"},
   "plan":{"summary":"Travel to Avalon Mall","steps":["Travel to Avalon Mall"]},
   "constraints":{"deadlineMinutesFromNow":null,"destination":"Avalon Mall","stops":[]},
   "feasibility":null,
@@ -250,8 +250,10 @@ Each entry in `stops` has `type`, `priority`, `name`, `coordinates`, `source` an
 trip is infeasible, `feasibility.dropSuggestion` has `drop`, `minutesSpare` and
 `message`.
 
-`/api/plan` can return `question` JSON instead of a plan, or `400` for invalid
-input, `504` for a planning deadline, or `502` for planning failure.
+`/api/plan` can return `question` JSON instead of a plan. Errors have a readable
+`message`: `400` for invalid input, `429` when this server's own rate limit is
+reached, `503` when Gemini's quota is reached (with `retryAfterSeconds` for the
+per-minute limit), `504` for the planning deadline, and `502` for other failures.
 
 ### `POST /api/maps/geocode`
 
@@ -263,7 +265,7 @@ Response:
 {"source":"Simulated (Avalon fixture replay)","name":"Avalon Mall, NL, Canada","latitude":47.561377,"longitude":-52.754352,"providerPlaceId":"openstreetmap:venue:way/828211725"}
 ```
 
-Mock misses return `404 {"error":"NOT_FOUND","message":"No mock place fixture matched this destination."}`.
+Mock misses return `404 {"error":"NOT_FOUND","message":"No place matched this destination."}`.
 With the live adapter, the nearest place is used when several share the exact name.
 No exact or single prefix match returns `409` with an `error` message listing
 suggestions and a `candidates` array.
@@ -371,7 +373,9 @@ The constraint-extraction model call and the trip-orchestration model call are
 independent and are started together. The orchestrator proposes structured
 tool calls. The server checks the allow-list, validates arguments/results with
 Zod, executes through the selected maps adapter, validates tool output, and
-feeds tool results back to the model.
+feeds tool results back to the model. When the origin is known, planning finishes as
+soon as the destination is found and routed, so a normal request uses two Gemini
+calls. A place that does not exist becomes a question, not a retry.
 
 Once the destination and constraints are known, server code (not the model) finds
 the closest place for each stop, compares stop orders using a travel-time matrix,
@@ -390,6 +394,8 @@ frontend wait limit is 12 seconds.
 - CORS is not restricted to a specific production origin.
 - `/api/plan` has IP rate limiting; other APIs do not have equivalent
   documented rate-limit policy.
+- The Gemini free tier allows 15 calls per minute (measured December 2026), or about
+  7 plans. Past that, the UI says how long to wait and offers the address box.
 - Mock geocoding succeeds only for configured fixtures; unknown mock places
   return NOT_FOUND.
 - Nearby-place mock results are simulated.

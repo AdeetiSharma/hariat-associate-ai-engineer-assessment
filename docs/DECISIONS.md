@@ -115,6 +115,39 @@ understanding. Tool retry limits and bounded execution do not guarantee
 successful planning or provider availability. User text, model output, tool
 output, and external place text remain untrusted data.
 
+## Gemini quota and planning time
+
+### Context
+
+Requests from the AI box sometimes failed with a message that looked like a timeout.
+Live traces showed that time was not the cause: the slowest plan took 6.6 seconds.
+The free tier allows 15 Gemini calls per minute and each plan used 2 to 5, so a few
+quick requests ran out of quota. Some calls were wasted on replies such as
+`tool_call: {...}`, which is not valid JSON. The UI showed one message for
+every failure.
+
+### Decision
+
+- Request JSON output from Gemini and accept a labelled object.
+- When the origin is known, finish the plan in code once the destination is found and
+  routed. This uses one planner call and one extraction call.
+- Ask the user when a place is not found, instead of retrying the same lookup.
+- Return quota errors as `503` with the wait time, and show the real reason in the UI.
+- Keep the 10-second server deadline and 12-second frontend wait.
+
+### Rationale
+
+The skipped model call only rewrote facts the server already had. Longer deadlines
+would not help, because quota errors come back in about 2 seconds or less. In a live
+burst of nine requests five seconds apart, successes went from 2 to 8, and the ninth
+told the user how long to wait.
+
+### Trade-offs
+
+With a known origin, the model no longer reviews the geocoding result, so wrong
+matches must be caught by the matching rules and the 100 km check. Quota can still
+run out after about 7 plans in a minute.
+
 ## Model output and external information
 
 ### Context
@@ -407,6 +440,9 @@ Prompt versions: planner.v1 -> planner.v2 because the model asked for an origin
 the server already had. Planner v2 makes known-origin handling explicit,
 including never asking for the starting location and leaving deadline/stop
 checks deterministic.
+
+planner.v2 -> planner.v3 because the model copied labels such as "tool call:" from the
+prompt into its reply, and returned plan steps as objects instead of text.
 
 extract.v1 -> extract.v2 because stop order now matters: v2 asks for stops in the
 order the user wants to visit them.

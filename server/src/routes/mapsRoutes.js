@@ -55,7 +55,7 @@ mapsRouter.post("/geocode", async (request, response) => {
     if (error?.code === "NOT_FOUND") {
       return response.status(404).json({
         error: "NOT_FOUND",
-        message: "No mock place fixture matched this destination.",
+        message: "No place matched this destination.",
       });
     }
     response.status(502).json({

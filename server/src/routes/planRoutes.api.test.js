@@ -69,6 +69,10 @@ beforeAll(async () => {
       }));
     }
 
+    if (/busy limit/i.test(prompt)) {
+      return new Response('{"error":{"code":429,"message":"Please retry in 12.1s."}}', { status: 429 });
+    }
+
     const requestMatch = prompt.match(/User request: (.+?)(?:\n|$)/);
     const request = requestMatch?.[1] ?? "";
     const callNumber = plannerCalls.get(request) ?? 0;
@@ -141,7 +145,7 @@ describe("POST /api/plan API", () => {
     expect(body.type).toBe("plan");
     expect(body.route).toBeTruthy();
     expect(body.promptVersion).toEqual({
-      planner: "planner.v2",
+      planner: "planner.v3",
       extraction: "extract.v2",
     });
   });
@@ -153,7 +157,7 @@ describe("POST /api/plan API", () => {
     expect(body.type).toBe("question");
     expect(body.question).toMatch(/mall/i);
     expect(body.promptVersion).toEqual({
-      planner: "planner.v2",
+      planner: "planner.v3",
       extraction: "extract.v2",
     });
   });
@@ -166,6 +170,13 @@ describe("POST /api/plan API", () => {
     expect(status).toBe(200);
     expect(body.type).toBe("plan");
     expect(body.feasibility.status).toBe("REQUESTED_ITINERARY_EXCEEDS_LOWER_BOUND");
+  });
+
+  it("reports the AI quota limit clearly instead of a generic failure", async () => {
+    const { status, body } = await postPlan("Take me to Avalon Mall, busy limit");
+
+    expect(status).toBe(503);
+    expect(body.message).toMatch(/per-minute limit.*13 seconds/);
   });
 
   describe("with an origin", () => {

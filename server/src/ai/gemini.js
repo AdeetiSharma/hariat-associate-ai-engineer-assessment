@@ -30,6 +30,7 @@ export class GeminiAdapter extends ModelAdapter {
       model: this.model,
       contents: prompt,
       config: {
+        responseMimeType: "application/json",
         httpOptions: { timeout: MODEL_TIMEOUT_MS },
       },
     });

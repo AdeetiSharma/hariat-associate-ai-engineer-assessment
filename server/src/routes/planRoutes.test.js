@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSuccessfulPlanResponse,
+  describeModelError,
   requestedFeasibilityCalculation,
   withDeadline,
 } from "./planRoutes.js";
@@ -24,6 +25,28 @@ describe("feasibility request detection", () => {
       deadlineMinutesFromNow: null,
       stops: [{ type: "coffee", priority: "prefer" }],
     })).toBe(true);
+  });
+});
+
+describe("model errors", () => {
+  it("explains the per-minute limit and when to retry", () => {
+    const { status, body } = describeModelError({ status: 429, message: '{"error":"Please retry in 45.53s."}' });
+
+    expect(status).toBe(503);
+    expect(body.message).toContain("Try again in 46 seconds");
+    expect(body.retryAfterSeconds).toBe(46);
+  });
+
+  it("does not suggest a quick retry for the daily limit", () => {
+    const { body } = describeModelError({ status: 429, message: "GenerateRequestsPerDay. Please retry in 20s." });
+
+    expect(body.message).toContain("daily limit");
+    expect(body).not.toHaveProperty("retryAfterSeconds");
+  });
+
+  it("hides provider details for other API errors and ignores non-API errors", () => {
+    expect(describeModelError({ status: 500, message: "internal detail" }).body.message).not.toContain("internal detail");
+    expect(describeModelError(new Error("Orchestrator stopped"))).toBeNull();
   });
 });
 

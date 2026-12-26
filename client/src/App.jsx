@@ -13,6 +13,16 @@ function requestsFeasibility(text) {
     /\b(gas|pharmacy|coffee|stop|stops)\b/i.test(text)
 }
 
+function describePlanError(error) {
+  if (error?.name === 'AbortError') {
+    return 'Planning took too long. Try again, or enter an address below.'
+  }
+  if (error instanceof TypeError) {
+    return 'The server could not be reached. Check that it is running.'
+  }
+  return error instanceof Error ? error.message : 'Planning failed. Enter an address below.'
+}
+
 function RecenterMap({ center }) {
   const map = useMap()
 
@@ -94,14 +104,12 @@ function App() {
       setPlan(data)
       setPlanStatus('ready')
       sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
-    } catch {
+    } catch (error) {
       setPlan(null)
       setPlanStatus('error')
       setManualAddress(requestText)
       setManualMode(true)
-      setConfirmationMessage(
-        'The AI planning response did not arrive within the frontend wait limit; the server may still be processing. Enter a destination address manually.',
-      )
+      setConfirmationMessage(describePlanError(error))
     } finally {
       window.clearTimeout(timeoutId)
     }
