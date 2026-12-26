@@ -3,8 +3,8 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { createGeminiAdapter } from "../ai/gemini.js";
 import { extractJson } from "../ai/json.js";
-import { runTripOrchestrator } from "../ai/orchestrator.js";
-import { EXTRACT_PROMPT_V2, PROMPT_VERSIONS, renderPrompt } from "../ai/prompts.js";
+import { findPlaceOptions, planChosenDestination, runTripOrchestrator } from "../ai/orchestrator.js";
+import { EXTRACT_PROMPT_V3, PROMPT_VERSIONS, renderPrompt } from "../ai/prompts.js";
 import { createToolRegistry } from "../ai/tools/index.js";
 import { checkDeadlineFeasibility, checkMultiStopLowerBound } from "../planning/deadlineFeasibility.js";
 import { resolveMultiStopRoute } from "../planning/multiStopRoute.js";
@@ -91,6 +91,13 @@ const planRequestSchema = z.object({
     latitude: z.number(),
     longitude: z.number(),
   }).optional(),
+  // Sent when the user picks one of the options offered by an earlier question.
+  destination: z.object({
+    name: z.string().trim().min(1).max(200),
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    source: z.string().trim().min(1).max(100),
+  }).optional(),
 });
 
 const constraintsSchema = z.object({
@@ -104,7 +111,7 @@ const constraintsSchema = z.object({
 
 async function extractConstraints(model, text) {
   const response = await model.generate({
-    prompt: renderPrompt(EXTRACT_PROMPT_V2, { text }),
+    prompt: renderPrompt(EXTRACT_PROMPT_V3, { text }),
   });
   const constraints = constraintsSchema.parse(extractJson(response.text));
   if (!/must|need|required|mandatory/i.test(text)) {
@@ -188,12 +195,18 @@ planRouter.post("/", async (request, response) => {
           (constraints) => ({ ok: true, constraints }),
           (error) => ({ ok: false, constraints: null, error }),
         ),
-        runTripOrchestrator({
-          text: parsed.data.text,
-          model: orchestrationModel,
-          registry,
-          origin: parsed.data.origin,
-        }),
+        parsed.data.destination
+          ? planChosenDestination({
+            destination: parsed.data.destination,
+            registry,
+            origin: parsed.data.origin,
+          })
+          : runTripOrchestrator({
+            text: parsed.data.text,
+            model: orchestrationModel,
+            registry,
+            origin: parsed.data.origin,
+          }),
       ]),
     );
 
@@ -208,10 +221,25 @@ planRouter.post("/", async (request, response) => {
     const directRoute = orchestrated.toolResults?.find(({ tool }) => tool === "compute_route")?.result;
     const timestamp = new Date().toISOString();
 
+    const remainingMs = () => Math.max(0, PLANNING_DEADLINE_MS - (Date.now() - startedAt));
+
     if (orchestrated.type === "question") {
+      let options = orchestrated.options;
+      if (!options) {
+        // Extraction can invent a destination, so only one the user typed is looked up.
+        options = constraints?.destination &&
+          parsed.data.text.toLowerCase().includes(constraints.destination.toLowerCase())
+          ? await withDeadline(findPlaceOptions({
+            text: constraints.destination,
+            registry,
+            origin: parsed.data.origin,
+          }), remainingMs()).catch(() => [])
+          : [];
+      }
       return response.json({
         type: "question",
         question: orchestrated.question,
+        options,
         promptVersion: PROMPT_VERSIONS,
       });
     }
@@ -228,7 +256,7 @@ planRouter.post("/", async (request, response) => {
           stops: constraints.stops,
           keepOrder: asksForFixedOrder(parsed.data.text),
         }),
-        Math.max(0, PLANNING_DEADLINE_MS - (Date.now() - startedAt)),
+        remainingMs(),
       ).catch(() => ({
         resolved: false,
         stops: [],

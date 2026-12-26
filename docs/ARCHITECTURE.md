@@ -14,7 +14,7 @@ flowchart TB
   end
   subgraph S["Express server (trusted: all decisions and checks)"]
     API["REST API<br/>/api/plan · /api/trips · /api/maps"]
-    EX["Constraint extraction<br/>prompt extract.v2"]
+    EX["Constraint extraction<br/>prompt extract.v3"]
     ORCH["Orchestrator loop<br/>prompt planner.v3 · max 6 steps · 2 retries"]
     VAL["Allow-list + Zod checks<br/>arguments in · results out"]
     TOOLS["Tool registry<br/>geocode_place · search_nearby_places · compute_route"]
@@ -61,6 +61,10 @@ proposal is not privileged code or authorization.
    executes a registered tool, validates the result, and feeds tool output back
    to the model. When the origin is known, the server routes to the destination
    and finishes the plan itself, without another model call.
+   If several places match, the response is a question with up to 5 of them as
+   options. For a vague destination such as "the mall", the server looks up the
+   user's own words to find options. Choosing one resubmits the request with that
+   place, which skips the planner model and geocoding.
 5. The route builds a structured response containing plan, destination, route,
    constraint metadata, unavailable notes, and/or an unknown-stop limitation.
 6. A 10-second overall server deadline bounds the extraction/orchestration

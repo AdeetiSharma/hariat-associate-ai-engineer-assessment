@@ -127,11 +127,11 @@ afterAll(async () => {
   });
 });
 
-async function postPlan(text, origin) {
+async function postPlan(text, origin, destination) {
   const response = await nativeFetch(`${baseUrl}/api/plan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, origin }),
+    body: JSON.stringify({ text, origin, destination }),
   });
   const body = await response.json();
   return { status: response.status, body };
@@ -146,7 +146,7 @@ describe("POST /api/plan API", () => {
     expect(body.route).toBeTruthy();
     expect(body.promptVersion).toEqual({
       planner: "planner.v3",
-      extraction: "extract.v2",
+      extraction: "extract.v3",
     });
   });
 
@@ -158,7 +158,7 @@ describe("POST /api/plan API", () => {
     expect(body.question).toMatch(/mall/i);
     expect(body.promptVersion).toEqual({
       planner: "planner.v3",
-      extraction: "extract.v2",
+      extraction: "extract.v3",
     });
   });
 
@@ -202,6 +202,24 @@ describe("POST /api/plan API", () => {
       expect(body.stopOrder.reason).toBe("Kept the order you asked for.");
       expect(body.feasibility.alternatives).toEqual([]);
       expect(body.feasibility.dropSuggestion.message).toMatch(/^Drop pharmacy to arrive with \d+ min to spare\.$/);
+    });
+
+    it("plans to a chosen place and keeps the requested stops and deadline", async () => {
+      const geocode = vi.spyOn(mockMapsAdapter, "geocodePlace");
+      const { body } = await postPlan("Gas and pharmacy, then the mall in 20 minutes", origin, {
+        name: "Chosen Mall", latitude: 47.57, longitude: -52.75, source: "Test source",
+      });
+
+      expect(geocode).not.toHaveBeenCalled();
+      geocode.mockRestore();
+      expect(body.destination).toMatchObject({ name: "Chosen Mall", source: "Test source" });
+      expect(body.stops.map(({ type }) => type)).toEqual(["gas", "pharmacy"]);
+      expect(body.constraints.deadlineMinutesFromNow).toBe(20);
+    });
+
+    it("rejects a chosen place with impossible coordinates", async () => {
+      const { status } = await postPlan("Go", origin, { name: "X", latitude: 947, longitude: 0, source: "Test" });
+      expect(status).toBe(400);
     });
 
     it("falls back to the lower bound when a stop cannot be resolved", async () => {

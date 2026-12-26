@@ -23,6 +23,18 @@ function describePlanError(error) {
   return error instanceof Error ? error.message : 'Planning failed. Enter an address below.'
 }
 
+function PlaceOptions({ places, onChoose, disabled }) {
+  return (
+    <ul className="place-options">
+      {places.map((place) => (
+        <li key={place.providerPlaceId ?? place.name}>
+          <button type="button" onClick={() => onChoose(place)} disabled={disabled}>{place.name}</button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function RecenterMap({ center }) {
   const map = useMap()
 
@@ -44,6 +56,7 @@ function App() {
   const [confirming, setConfirming] = useState(false)
   const [manualMode, setManualMode] = useState(false)
   const [manualAddress, setManualAddress] = useState('')
+  const [manualOptions, setManualOptions] = useState([])
   const [offRouteStatus, setOffRouteStatus] = useState('Waiting for route')
   const [isSimulated, setIsSimulated] = useState(false)
   const [statusMessage, setStatusMessage] = useState(
@@ -67,14 +80,16 @@ function App() {
     simulationIndexRef.current = 0
   }
 
-  const submitPlan = async (event) => {
-    event.preventDefault()
+  const requestPlan = async (text, destination) => {
     setPlanStatus('loading')
     setConfirmationMessage('')
     setManualMode(false)
+    setManualOptions([])
 
-    const body = {
-      text: requestText,
+    const body = { text }
+    if (destination) {
+      const { name, latitude, longitude, source } = destination
+      body.destination = { name, latitude, longitude, source }
     }
 
     if (position) {
@@ -101,13 +116,13 @@ function App() {
       }
 
       resetProgress()
-      setPlan(data)
+      setPlan({ ...data, requestText: text })
       setPlanStatus('ready')
       sessionStorage.setItem('hariat-confirm-key', crypto.randomUUID())
     } catch (error) {
       setPlan(null)
       setPlanStatus('error')
-      setManualAddress(requestText)
+      setManualAddress(text)
       setManualMode(true)
       setConfirmationMessage(describePlanError(error))
     } finally {
@@ -115,10 +130,16 @@ function App() {
     }
   }
 
+  const submitPlan = (event) => {
+    event.preventDefault()
+    void requestPlan(requestText)
+  }
+
   const submitManualAddress = async (event) => {
     event.preventDefault()
     setPlanStatus('loading')
     setConfirmationMessage('')
+    setManualOptions([])
 
     try {
       const geocodeResponse = await fetch('http://localhost:3001/api/maps/geocode', {
@@ -127,8 +148,23 @@ function App() {
         body: JSON.stringify({ text: manualAddress }),
       })
       const destination = await geocodeResponse.json()
-      if (!geocodeResponse.ok) throw new Error(destination.error || 'Address geocoding failed')
+      if (!geocodeResponse.ok) {
+        setManualOptions(destination.candidates ?? [])
+        throw new Error(destination.message || destination.error || 'Address geocoding failed')
+      }
+      await planToPlace(destination)
+    } catch (error) {
+      setPlanStatus('error')
+      setConfirmationMessage(error instanceof Error ? error.message : 'Manual planning failed')
+    }
+  }
 
+  const planToPlace = async (destination) => {
+    setPlanStatus('loading')
+    setConfirmationMessage('')
+    setManualOptions([])
+
+    try {
       let route = null
       if (position) {
         const routeResponse = await fetch('http://localhost:3001/api/maps/route', {
@@ -157,6 +193,7 @@ function App() {
       resetProgress()
       setPlan({
         type: 'plan',
+        requestText: `Go to ${destination.name}`,
         destination: {
           name: destination.name,
           coordinates: {
@@ -211,7 +248,7 @@ function App() {
           'Idempotency-Key': idempotencyKey,
         },
         body: JSON.stringify({
-          requestText: requestText,
+          requestText: plan.requestText,
           destination: {
             name: plan.destination.name,
             latitude: plan.destination.coordinates.latitude,
@@ -454,11 +491,21 @@ function App() {
       )}
 
       {planStatus === 'error' && <p className="plan-error">{confirmationMessage}</p>}
+      {manualOptions.length > 0 && (
+        <PlaceOptions places={manualOptions} onChoose={planToPlace} disabled={planStatus === 'loading'} />
+      )}
 
       {plan?.type === 'question' && (
         <section className="plan-result" aria-live="polite">
           <h2>Clarification needed</h2>
           <p>{plan.question}</p>
+          {plan.options?.length > 0 && (
+            <PlaceOptions
+              places={plan.options}
+              onChoose={(place) => requestPlan(plan.requestText, place)}
+              disabled={planStatus === 'loading'}
+            />
+          )}
         </section>
       )}
 
@@ -544,13 +591,13 @@ function App() {
               )}
             </section>
           )}
-          {((plan.feasibilityUnavailable && requestsFeasibility(requestText)) ||
+          {((plan.feasibilityUnavailable && requestsFeasibility(plan.requestText)) ||
             plan.unknownStops?.length > 0 ||
             plan.constraintNote) && (
             <section className="constraint-result" aria-live="polite">
               <h3>Constraint check unavailable</h3>
               {plan.constraintNote && <p>{plan.constraintNote}</p>}
-              {plan.feasibilityUnavailable && requestsFeasibility(requestText) &&
+              {plan.feasibilityUnavailable && requestsFeasibility(plan.requestText) &&
                 <p>Feasibility could not be calculated from available inputs.</p>}
               {plan.unknownStops?.length > 0 && (
                 <p>Unknown stop types with no duration: {plan.unknownStops.join(', ')}.</p>

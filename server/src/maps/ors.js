@@ -26,29 +26,44 @@ function normalizeName(value) {
   return (value ?? "").trim().toLowerCase().replaceAll("’", "'").replace(/\s+/g, " ");
 }
 
-// Provider labels omit the city for local places ("Avalon Mall, NL, Canada"), so
-// "Avalon Mall, St. John's" must still count as an exact match. Other qualifiers
-// (e.g. ", Toronto") are kept, so they never silently match a local place.
-function withoutLocalQualifiers(name) {
-  return name.replace(/(?:,\s*(?:st\.? john'?s|nl|newfoundland(?: and labrador)?|canada))+$/, "");
+const POSTAL_CODE = /\b[a-z]\d[a-z] ?\d[a-z]\d\b/g;
+const LOCAL_AREA = /\b(?:(?:st\.?|saint) john'?s|newfoundland(?: and labrador)?|nl|canada)\b/g;
+
+// Only the text before the first comma is compared with place names, because
+// provider labels leave out the local city ("Avalon Mall, NL, Canada"). Anything
+// after it that is not the local area or a postal code (", Toronto") is kept in
+// `elsewhere`, so a local place is never picked silently for another city.
+function parseQuery(text) {
+  const [name, ...rest] = normalizeName(text).split(",").map((part) => part.trim());
+  if (!/\p{L}/u.test(name)) return { name: normalizeName(text), elsewhere: [] };
+  return {
+    name,
+    elsewhere: rest
+      .map((part) => part.replace(POSTAL_CODE, "").replace(LOCAL_AREA, "").trim())
+      .filter(Boolean),
+  };
 }
 
-function isExactMatch(feature, text) {
-  const query = normalizeName(text);
-  const name = normalizeName(feature.properties?.name);
-  const label = normalizeName(feature.properties?.label);
-  return name === query ||
-    name === withoutLocalQualifiers(query) ||
-    label === query ||
-    label.startsWith(`${query},`);
+function isInRequestedArea(feature, { elsewhere }) {
+  const labelParts = normalizeName(feature.properties?.label).split(",").map((part) => part.trim());
+  return elsewhere.every((area) => labelParts.includes(area));
+}
+
+function isExactMatch(feature, { name }) {
+  return normalizeName(feature.properties?.name) === name ||
+    normalizeName(feature.properties?.label).startsWith(`${name},`) ||
+    normalizeName(feature.properties?.label) === name;
 }
 
 // Whole words only: "Memorial University" matches "Memorial University of ...",
 // but "Avalon Mall" does not match "Avalon Mallard".
-function isPrefixMatch(feature, text) {
-  const query = withoutLocalQualifiers(normalizeName(text));
+function isPrefixMatch(feature, query) {
   const name = normalizeName(feature.properties?.name);
-  return name.startsWith(query) && !/^[\p{L}\p{N}]/u.test(name.slice(query.length));
+  return name.startsWith(query.name) && !/^[\p{L}\p{N}]/u.test(name.slice(query.name.length));
+}
+
+function withoutRepeatedNames(places) {
+  return places.filter(({ name }, index) => places.findIndex((place) => place.name === name) === index);
 }
 
 function toPlace(feature, fallbackName) {
@@ -65,7 +80,8 @@ export const orsMapsAdapter = {
   async geocodePlace(text) {
     const apiKey = requireApiKey();
     const url = new URL(`${ORS_API_ROOT}/pelias/v1/search`);
-    const geocodeText = withoutLocalQualifiers(normalizeName(text)) === "avalon mall"
+    const query = parseQuery(text);
+    const geocodeText = query.name === "avalon mall" && query.elsewhere.length === 0
       ? "Avalon Mall, St. John's, Newfoundland and Labrador, Canada"
       : text;
     url.searchParams.set("text", geocodeText);
@@ -98,7 +114,7 @@ export const orsMapsAdapter = {
     // rank the local one first.
     const distanceToFocus = (feature) => haversineMeters(focus, feature.geometry.coordinates);
     const [exactMatch] = features
-      .filter((feature) => isExactMatch(feature, text))
+      .filter((feature) => isExactMatch(feature, query) && isInRequestedArea(feature, query))
       .sort((a, b) => distanceToFocus(a) - distanceToFocus(b));
     if (exactMatch) {
       return { source, ...toPlace(exactMatch, text) };
@@ -106,13 +122,14 @@ export const orsMapsAdapter = {
 
     // A prefix match is only safe when it is the single one; otherwise the user
     // chooses, from the prefix matches if there are any.
-    const prefixMatches = features.filter((feature) => isPrefixMatch(feature, text));
-    if (prefixMatches.length === 1) {
-      return { source, ...toPlace(prefixMatches[0], text) };
+    const nameMatches = features.filter((feature) => isPrefixMatch(feature, query));
+    const areaMatches = nameMatches.filter((feature) => isInRequestedArea(feature, query));
+    if (areaMatches.length === 1) {
+      return { source, ...toPlace(areaMatches[0], text) };
     }
 
-    const choices = prefixMatches.length > 0 ? prefixMatches : features;
-    return { source, candidates: choices.map((feature) => toPlace(feature, text)) };
+    const choices = [areaMatches, nameMatches, features].find((matches) => matches.length > 0);
+    return { source, candidates: withoutRepeatedNames(choices.map((feature) => toPlace(feature, text))) };
   },
 
   async searchNearbyPlaces({ latitude, longitude, category, radiusMeters = MAX_POI_RADIUS_METERS }) {

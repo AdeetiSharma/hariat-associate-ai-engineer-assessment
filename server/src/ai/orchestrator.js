@@ -30,7 +30,7 @@ const proposalSchema = z.union([toolCallSchema, questionSchema, planSchema]);
 export const MAX_ORCHESTRATOR_STEPS = 6;
 export const MAX_TOOL_RETRIES = 2;
 export const MAX_DESTINATION_DISTANCE_METERS = 100000;
-const MAX_CANDIDATES_IN_QUESTION = 5;
+const MAX_PLACE_OPTIONS = 5;
 
 function planHasEvidence(plan, toolResults) {
   const planText = `${plan.summary} ${plan.steps.join(" ")}`.toLowerCase();
@@ -102,24 +102,69 @@ function hasValidOrigin(origin) {
   return Number.isFinite(origin?.latitude) && Number.isFinite(origin?.longitude);
 }
 
+function toPlaceOptions({ source, candidates, ...place }, origin) {
+  return (candidates ?? [place])
+    .filter(({ latitude, longitude }) => !hasValidOrigin(origin) || haversineMeters(
+      [origin.longitude, origin.latitude],
+      [longitude, latitude],
+    ) <= MAX_DESTINATION_DISTANCE_METERS)
+    .slice(0, MAX_PLACE_OPTIONS)
+    .map((option) => ({ ...option, source }));
+}
+
 // Returns a question for the user when a geocoding result must not be planned to:
 // it is too far from the origin, or the provider found no exact match.
 function geocodeClarification(result, origin) {
-  const places = result.candidates ?? [result];
-  const nearby = hasValidOrigin(origin)
-    ? places.filter((place) => haversineMeters(
-      [origin.longitude, origin.latitude],
-      [place.longitude, place.latitude],
-    ) <= MAX_DESTINATION_DISTANCE_METERS)
-    : places;
-
-  if (nearby.length === 0) {
-    return `I found ${places[0].name}, which is far away. Did you mean somewhere near you?`;
+  const options = toPlaceOptions(result, origin);
+  if (options.length === 0) {
+    const { name } = result.candidates?.[0] ?? result;
+    return {
+      type: "question",
+      question: `I found ${name}, which is far away. Did you mean somewhere near you?`,
+      options,
+    };
   }
   if (!result.candidates) return null;
+  return { type: "question", question: "I couldn't find an exact match. Did you mean one of these?", options };
+}
 
-  const names = [...new Set(nearby.map((place) => place.name))].slice(0, MAX_CANDIDATES_IN_QUESTION);
-  return `I couldn't find an exact match. Did you mean one of these: ${names.join("; ")}? Please reply with the full name.`;
+// Real places for a vague destination such as "the mall", for questions that the
+// model asked without looking anything up.
+export async function findPlaceOptions({ text, registry, origin }) {
+  const name = text.trim().replace(/^(?:the|an?)\s+/i, "");
+  if (isStopCategory(name)) return [];
+  try {
+    return toPlaceOptions(await registry.execute("geocode_place", { text: name }), origin);
+  } catch {
+    return [];
+  }
+}
+
+function travelPlan(place, toolResults) {
+  return {
+    type: "plan",
+    plan: { summary: `Travel to ${place.name}`, steps: [`Travel to ${place.name}`] },
+    toolResults,
+  };
+}
+
+function routeFromOrigin(registry, origin, place) {
+  return registry.execute("compute_route", {
+    coordinates: [
+      [origin.longitude, origin.latitude],
+      [place.longitude, place.latitude],
+    ],
+    profile: "driving-car",
+  });
+}
+
+// Plans to a place the user has already picked, so nothing is left for the model.
+export async function planChosenDestination({ destination, registry, origin }) {
+  const toolResults = [{ tool: "geocode_place", result: destination }];
+  if (hasValidOrigin(origin)) {
+    toolResults.push({ tool: "compute_route", result: await routeFromOrigin(registry, origin, destination) });
+  }
+  return travelPlan(destination, toolResults);
 }
 
 function buildPrompt(text, transcript, origin) {
@@ -221,8 +266,8 @@ export async function runTripOrchestrator({
 
       const result = await registry.execute(proposal.tool, parsedArgs.data);
       if (proposal.tool === "geocode_place") {
-        const question = geocodeClarification(result, origin);
-        if (question) return { type: "question", question };
+        const clarification = geocodeClarification(result, origin);
+        if (clarification) return clarification;
       }
 
       transcript += `\nTool ${proposal.tool} result: ${JSON.stringify(summarizeToolResult(proposal.tool, result))}`;
@@ -233,21 +278,11 @@ export async function runTripOrchestrator({
       if (proposal.tool === "geocode_place" &&
           hasValidOrigin(origin)) {
         try {
-          const route = await registry.execute("compute_route", {
-            coordinates: [
-              [origin.longitude, origin.latitude],
-              [result.longitude, result.latitude],
-            ],
-            profile: "driving-car",
-          });
+          const route = await routeFromOrigin(registry, origin, result);
           toolResults.push({ tool: "compute_route", result: route });
           // Everything the plan needs is now known, so another model call would
           // only use up time and the per-minute quota.
-          return {
-            type: "plan",
-            plan: { summary: `Travel to ${result.name}`, steps: [`Travel to ${result.name}`] },
-            toolResults,
-          };
+          return travelPlan(result, toolResults);
         } catch (routeError) {
           const retries = (toolRetries.get("compute_route") ?? 0) + 1;
           toolRetries.set("compute_route", retries);
@@ -263,6 +298,7 @@ export async function runTripOrchestrator({
         return {
           type: "question",
           question: `I couldn't find "${proposal.arguments.text}". Please check the name or give a street address.`,
+          options: [],
         };
       }
 

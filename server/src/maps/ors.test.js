@@ -144,7 +144,7 @@ describe("ORS maps adapter", () => {
     ]);
   });
 
-  it.each(["Avalon Mall, St. John's", "avalon mall, NL, Canada", "Avalon Mall, St. John’s, Newfoundland and Labrador"])(
+  it.each(["Avalon Mall, St. John's", "avalon mall, NL, Canada", "Avalon Mall, St. John’s, Newfoundland and Labrador", "Avalon Mall, St. John's NL A1B 1W3"])(
     "treats the local qualifier in %j as an exact match",
     async (text) => {
       mockFeatures("Avalon Street", "Avalon Mall");
@@ -155,6 +155,33 @@ describe("ORS maps adapter", () => {
   it("does not match a local place when another city was requested", async () => {
     mockFeatures("Avalon Mall");
     expect((await orsMapsAdapter.geocodePlace("Avalon Mall, Toronto")).candidates).toHaveLength(1);
+  });
+
+  it("uses the requested city to choose between places with the same name", async () => {
+    process.env.ORS_API_KEY = "test-key";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        features: [
+          { geometry: { coordinates: [-52.7, 47.5] }, properties: { name: "City Hall", label: "City Hall, NL, Canada" } },
+          { geometry: { coordinates: [-79.38, 43.65] }, properties: { name: "City Hall", label: "City Hall, Toronto, ON, Canada" } },
+        ],
+      }),
+    });
+
+    expect((await orsMapsAdapter.geocodePlace("City Hall, Toronto, ON M5H 2N2")).name)
+      .toBe("City Hall, Toronto, ON, Canada");
+  });
+
+  it("does not treat a street number before a comma as the place name", async () => {
+    mockFeatures("100 Elizabeth Avenue");
+    expect((await orsMapsAdapter.geocodePlace("100, Elizabeth Avenue")).candidates).toHaveLength(1);
+  });
+
+  it("lists places with the same name once", async () => {
+    mockFeatures("Avalon Street", "Avalon Terrace", "Avalon Street");
+    const { candidates } = await orsMapsAdapter.geocodePlace("Avalon");
+    expect(candidates.map(({ providerPlaceId }) => providerPlaceId)).toEqual(["place-0", "place-1"]);
   });
 
   it("searches HeiGIT POIs by category and converts them to places", async () => {

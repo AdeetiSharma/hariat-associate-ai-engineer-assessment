@@ -44,10 +44,9 @@ mapsRouter.post("/geocode", async (request, response) => {
   try {
     const result = await adapter().geocodePlace(input.text);
     if (result.candidates) {
-      const names = [...new Set(result.candidates.map(({ name }) => name))].slice(0, 5);
       return response.status(409).json({
-        error: `No exact match. Did you mean: ${names.join("; ")}? Enter the full name.`,
-        candidates: result.candidates,
+        error: "No exact match. Did you mean one of these?",
+        candidates: result.candidates.slice(0, 5).map((place) => ({ ...place, source: result.source })),
       });
     }
     response.json(result);

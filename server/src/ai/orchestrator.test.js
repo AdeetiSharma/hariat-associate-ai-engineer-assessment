@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { runTripOrchestrator } from "./orchestrator.js";
+import { findPlaceOptions, planChosenDestination, runTripOrchestrator } from "./orchestrator.js";
 import { createToolRegistry } from "./tools/index.js";
 import { mockMapsAdapter } from "../maps/mock.js";
 
@@ -280,6 +280,7 @@ describe("trip orchestrator", () => {
       expect(result).toEqual({
         type: "question",
         question: "I found Pharmacy Place, Toronto, ON, Canada, which is far away. Did you mean somewhere near you?",
+        options: [],
       });
       expect(computeRoute).not.toHaveBeenCalled();
     });
@@ -303,9 +304,29 @@ describe("trip orchestrator", () => {
       });
 
       expect(result.type).toBe("question");
-      expect(result.question).toContain("Avalon Mall, NL, Canada");
-      expect(result.question).not.toContain("Toronto");
+      expect(result.options).toEqual([{ ...avalon, source: "Test" }]);
       expect(computeRoute).not.toHaveBeenCalled();
+    });
+
+    it("offers real nearby places for a vague destination, but not for a stop category", async () => {
+      const { registry, geocodePlace } = setup({ candidates: [toronto, avalon] });
+
+      expect(await findPlaceOptions({ text: "the mall", registry, origin })).toEqual([{ ...avalon, source: "Test" }]);
+      expect(geocodePlace).toHaveBeenCalledWith("mall");
+      expect(await findPlaceOptions({ text: "a pharmacy", registry, origin })).toEqual([]);
+      expect(geocodePlace).toHaveBeenCalledTimes(1);
+    });
+
+    it("plans to a place the user picked without geocoding it again", async () => {
+      const { registry, geocodePlace, computeRoute } = setup(avalon);
+      const result = await planChosenDestination({ destination: { ...avalon, source: "Test" }, registry, origin });
+
+      expect(result.plan.summary).toBe("Travel to Avalon Mall, NL, Canada");
+      expect(geocodePlace).not.toHaveBeenCalled();
+      expect(computeRoute.mock.calls[0][0].coordinates).toEqual([
+        [origin.longitude, origin.latitude],
+        [avalon.longitude, avalon.latitude],
+      ]);
     });
 
     it("says the result is far away when every candidate is distant", async () => {

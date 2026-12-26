@@ -148,6 +148,32 @@ With a known origin, the model no longer reviews the geocoding result, so wrong
 matches must be caught by the matching rules and the 100 km check. Quota can still
 run out after about 7 plans in a minute.
 
+## Clickable clarification options
+
+### Context
+
+When several places matched, the user had to retype a long name exactly. Addresses
+pasted with a city or postal code often did not match at all.
+
+### Decision
+
+Compare only the text before the first comma with place names. When the choice is not
+clear, return up to 5 real provider results as buttons. A click resends the request
+with the chosen place, and the server plans straight to it.
+
+### Rationale
+
+Options come from the provider, never from the model, so every one can be routed to.
+Resending the original text keeps the stops and deadline, and a chosen place needs only
+one Gemini call.
+
+### Trade-offs
+
+A different city after the comma is not ignored completely: "Avalon Mall, Toronto"
+offers the local mall as an option instead of planning to it silently. The server
+trusts the coordinates sent with a chosen place; they are range-checked and only used
+for that caller's own route.
+
 ## Model output and external information
 
 ### Context
@@ -443,6 +469,9 @@ checks deterministic.
 
 planner.v2 -> planner.v3 because the model copied labels such as "tool call:" from the
 prompt into its reply, and returned plan steps as objects instead of text.
+
+extract.v2 -> extract.v3 because the model once returned "Avalon Mall", copied from the
+prompt's example, for "Take me to the mall".
 
 extract.v1 -> extract.v2 because stop order now matters: v2 asks for stops in the
 order the user wants to visit them.

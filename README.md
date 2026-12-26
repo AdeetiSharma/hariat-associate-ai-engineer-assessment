@@ -18,6 +18,8 @@ provider data and lower-bound fallback estimates are identified explicitly.
 ## Actual features
 
 - React/Vite/Leaflet UI with OpenStreetMap tiles.
+- Clarification questions with clickable places. Choosing one plans the trip and keeps
+  the requested stops and deadline.
 - Browser geolocation permission, acquired-location display, and fallback
   messaging.
 - Live geolocation watch and off-route comparison against the displayed route.
@@ -203,7 +205,7 @@ are fake-model/fixture evaluations and must not be read as live-model evidence.
 ## Example scenarios
 
 - “Take me to Avalon Mall”
-- “Take me to the mall” (should request clarification)
+- “Take me to the mall” (asks which one, with nearby malls to click in live mode)
 - “Visit gas, pharmacy and coffee, and arrive at Avalon Mall in 20 minutes”
   (finds each stop, reorders them if that saves at least 1 minute, checks the
   deadline, and suggests what to drop)
@@ -228,7 +230,7 @@ Example response:
 ```json
 {
   "type":"plan",
-  "promptVersion":{"planner":"planner.v3","extraction":"extract.v2"},
+  "promptVersion":{"planner":"planner.v3","extraction":"extract.v3"},
   "plan":{"summary":"Travel to Avalon Mall","steps":["Travel to Avalon Mall"]},
   "constraints":{"deadlineMinutesFromNow":null,"destination":"Avalon Mall","stops":[]},
   "feasibility":null,
@@ -250,7 +252,18 @@ Each entry in `stops` has `type`, `priority`, `name`, `coordinates`, `source` an
 trip is infeasible, `feasibility.dropSuggestion` has `drop`, `minutesSpare` and
 `message`.
 
-`/api/plan` can return `question` JSON instead of a plan. Errors have a readable
+`/api/plan` can return a question instead of a plan. `options` holds up to 5 real
+places to choose from, and may be empty:
+
+```json
+{"type":"question","question":"I couldn't find an exact match. Did you mean one of these?","options":[{"name":"Memorial University of Newfoundland and Labrador, NL, Canada","latitude":47.573061,"longitude":-52.692134,"providerPlaceId":null,"source":"HeiGIT OpenRouteService"}],"promptVersion":{"planner":"planner.v3","extraction":"extract.v3"}}
+```
+
+To plan to an option, send the original `text` and `origin` again with
+`"destination":{"name":"...","latitude":0,"longitude":0,"source":"..."}`. That place is
+used as is, and the stops and deadline in `text` still apply.
+
+Errors have a readable
 `message`: `400` for invalid input, `429` when this server's own rate limit is
 reached, `503` when Gemini's quota is reached (with `retryAfterSeconds` for the
 per-minute limit), `504` for the planning deadline, and `502` for other failures.
@@ -267,8 +280,9 @@ Response:
 
 Mock misses return `404 {"error":"NOT_FOUND","message":"No place matched this destination."}`.
 With the live adapter, the nearest place is used when several share the exact name.
-No exact or single prefix match returns `409` with an `error` message listing
-suggestions and a `candidates` array.
+Only the text before the first comma is compared with place names; a local city,
+province, or postal code after it is ignored. No exact or single prefix match returns
+`409` with an `error` message and up to 5 `candidates`, which the UI shows as buttons.
 
 ### `POST /api/maps/nearby`
 

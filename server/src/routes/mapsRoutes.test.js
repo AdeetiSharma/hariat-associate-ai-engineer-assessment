@@ -29,7 +29,7 @@ describe("POST /api/maps/geocode", () => {
     const body = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toContain("Avalon Street, NL, Canada");
-    expect(body.candidates).toEqual(candidates);
+    expect(body.error).toContain("No exact match");
+    expect(body.candidates).toEqual([{ ...candidates[0], source: "Test" }]);
   });
 });
