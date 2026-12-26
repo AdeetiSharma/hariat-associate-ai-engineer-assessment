@@ -108,6 +108,52 @@
   margin: 0;
 }
 
+.manual-toggle {
+  margin-bottom: 12px;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  padding: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.address-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Above the Leaflet map, whose controls use z-index 1000. */
+.address-suggestions {
+  position: absolute;
+  z-index: 1100;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.15);
+  list-style: none;
+}
+
+.address-suggestions button {
+  width: 100%;
+  background: none;
+  color: #0f172a;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.address-suggestions button:hover,
+.address-suggestions button:focus-visible {
+  background: #eff6ff;
+}
+
 .place-options {
   display: grid;
   gap: 6px;

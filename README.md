@@ -38,7 +38,8 @@ provider data and lower-bound fallback estimates are identified explicitly.
   route time + known stop durations + 5-minute buffer.
 - Definite multi-stop feasibility when every stop is found and routed, with a
   labelled lower-bound estimate when one is not.
-- Manual address fallback when AI planning fails or exceeds the UI wait limit.
+- Address box with suggestions while typing, limited to Canada and ranked around
+  St. John's. It opens when AI planning fails, or from "Enter an address instead".
 - PostgreSQL-confirmed trip history, including each stop, and delete.
 - Idempotent Confirm requests using an `Idempotency-Key`.
 - Basic prompt-injection resistance demonstration and `/api/plan` rate limiting.
@@ -284,6 +285,18 @@ Only the text before the first comma is compared with place names; a local city,
 province, or postal code after it is ignored. No exact or single prefix match returns
 `409` with an `error` message and up to 5 `candidates`, which the UI shows as buttons.
 
+### `GET /api/maps/autocomplete?text=ava`
+
+Suggests up to 5 places. `text` needs 3 to 200 characters. Response:
+
+```json
+{"suggestions":[{"name":"Avalon Mall, NL, Canada","latitude":47.561377,"longitude":-52.754352,"providerPlaceId":"openstreetmap:venue:way/828211725","source":"HeiGIT OpenRouteService"}]}
+```
+
+Limited to 100 requests per IP per 10 minutes (`429` after that). Provider failures
+return `502`; the UI then shows no suggestions and the address can still be submitted.
+Mock mode only suggests Avalon Mall.
+
 ### `POST /api/maps/nearby`
 
 Request: `{"latitude":47.56,"longitude":-52.71,"category":"gas","radiusMeters":2000}`
@@ -406,8 +419,9 @@ frontend wait limit is 12 seconds.
 - Database access uses the application/database owner setup rather than a
   documented least-privilege role.
 - CORS is not restricted to a specific production origin.
-- `/api/plan` has IP rate limiting; other APIs do not have equivalent
-  documented rate-limit policy.
+- `/api/plan` and `/api/maps/autocomplete` have IP rate limiting; other APIs do not.
+- HeiGIT place lookups share a quota of 3000 per day, measured December 2026. Each
+  pause in typing in the address box uses one.
 - The Gemini free tier allows 15 calls per minute (measured December 2026), or about
   7 plans. Past that, the UI says how long to wait and offers the address box.
 - Mock geocoding succeeds only for configured fixtures; unknown mock places

@@ -182,7 +182,7 @@ The orchestrator also validates proposal structure and final plan shape.
 - `mock.js` returns fixture-backed Avalon geocoding and route replay where
   configured. Unknown mock geocoding destinations return structured NOT_FOUND.
   Other mock values are simulated.
-- `ors.js` contains the live HeiGIT geocoding, directions and nearby-place
+- `ors.js` contains the live HeiGIT geocoding, autocomplete, directions and nearby-place
   (OpenPOIService) implementation.
 - `index.js` selects mock or ORS using `MAPS_PROVIDER`, defaulting to mock.
 
@@ -206,6 +206,10 @@ them. Off-route recalculation keeps the stops that have not been reached yet.
 - Route/off-route checks compare the current point to the displayed route.
 - A demo position and demo off-route readings can be used for recording.
 - `/api/plan` failure or timeout shows the reason and a manual address fallback.
+- The address box asks `GET /api/maps/autocomplete` for suggestions after 3 characters
+  and a 300 ms pause, and cancels outdated requests. Choosing one goes straight to
+  `/api/maps/route`, with no geocoding or model call. The server calls HeiGIT, so the
+  key never reaches the browser.
 - Confirm saves through `/api/trips` and history supports delete.
 
 ## Measured latency/cost and known weaknesses

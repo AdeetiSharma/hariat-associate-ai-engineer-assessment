@@ -184,6 +184,22 @@ describe("ORS maps adapter", () => {
     expect(candidates.map(({ providerPlaceId }) => providerPlaceId)).toEqual(["place-0", "place-1"]);
   });
 
+  it("autocompletes within Canada around the focus point, with at most 5 distinct places", async () => {
+    const fetchSpy = mockFeatures("Avalon Mall", "Avalon Mall", "Avalon Ford", "Avalon Street", "Avalon Place", "Avalon Hall", "Avalon Inn");
+
+    const { source, places } = await orsMapsAdapter.autocompletePlaces("ava");
+
+    const url = new URL(fetchSpy.mock.calls[0][0].toString());
+    expect(url.pathname).toBe("/pelias/v1/autocomplete");
+    expect(url.searchParams.get("text")).toBe("ava");
+    expect(url.searchParams.get("boundary.country")).toBe("CAN");
+    expect(url.searchParams.get("focus.point.lat")).toBe("47.5615");
+    expect(source).toBe("HeiGIT OpenRouteService");
+    expect(places.map(({ name }) => name)).toEqual(
+      ["Avalon Mall", "Avalon Ford", "Avalon Street", "Avalon Place", "Avalon Hall"].map((name) => `${name}, NL, Canada`),
+    );
+  });
+
   it("searches HeiGIT POIs by category and converts them to places", async () => {
     process.env.ORS_API_KEY = "test-key";
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({

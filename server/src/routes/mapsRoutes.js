@@ -1,4 +1,5 @@
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { createMapsAdapter } from "../maps/index.js";
 
@@ -6,6 +7,20 @@ export const mapsRouter = express.Router();
 
 const geocodeSchema = z.object({
   text: z.string().trim().min(1),
+});
+
+const autocompleteSchema = z.object({
+  text: z.string().trim().min(3).max(200),
+});
+
+// Suggestions share the provider's daily quota with every other place lookup, so
+// one client must not be able to use it up.
+const autocompleteRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 100,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many address lookups", retryAfterSeconds: 600 },
 });
 
 const nearbySchema = z.object({
@@ -59,6 +74,21 @@ mapsRouter.post("/geocode", async (request, response) => {
     }
     response.status(502).json({
       error: "Maps geocoding request failed",
+      message: error instanceof Error ? error.message : "Unknown provider error",
+    });
+  }
+});
+
+mapsRouter.get("/autocomplete", autocompleteRateLimit, async (request, response) => {
+  const input = parseRequest(autocompleteSchema, request.query, response);
+  if (!input) return;
+
+  try {
+    const { source, places } = await adapter().autocompletePlaces(input.text);
+    response.json({ suggestions: places.map((place) => ({ ...place, source })) });
+  } catch (error) {
+    response.status(502).json({
+      error: "Address suggestions unavailable",
       message: error instanceof Error ? error.message : "Unknown provider error",
     });
   }

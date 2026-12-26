@@ -1,5 +1,5 @@
 export function assertMapsAdapter(adapter) {
-  const methods = ["geocodePlace", "searchNearbyPlaces", "computeRoute", "computeDurationMatrix"];
+  const methods = ["geocodePlace", "autocompletePlaces", "searchNearbyPlaces", "computeRoute", "computeDurationMatrix"];
 
   for (const method of methods) {
     if (typeof adapter[method] !== "function") {

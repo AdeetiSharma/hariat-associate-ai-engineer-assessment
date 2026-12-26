@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import AddressForm from './AddressForm.jsx'
 import { countVisitedStops, distanceFromRouteMeters } from './routeDistance.js'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
@@ -55,7 +56,6 @@ function App() {
   const [history, setHistory] = useState([])
   const [confirming, setConfirming] = useState(false)
   const [manualMode, setManualMode] = useState(false)
-  const [manualAddress, setManualAddress] = useState('')
   const [manualOptions, setManualOptions] = useState([])
   const [offRouteStatus, setOffRouteStatus] = useState('Waiting for route')
   const [isSimulated, setIsSimulated] = useState(false)
@@ -122,7 +122,6 @@ function App() {
     } catch (error) {
       setPlan(null)
       setPlanStatus('error')
-      setManualAddress(text)
       setManualMode(true)
       setConfirmationMessage(describePlanError(error))
     } finally {
@@ -135,8 +134,7 @@ function App() {
     void requestPlan(requestText)
   }
 
-  const submitManualAddress = async (event) => {
-    event.preventDefault()
+  const submitManualAddress = async (address) => {
     setPlanStatus('loading')
     setConfirmationMessage('')
     setManualOptions([])
@@ -145,7 +143,7 @@ function App() {
       const geocodeResponse = await fetch('http://localhost:3001/api/maps/geocode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: manualAddress }),
+        body: JSON.stringify({ text: address }),
       })
       const destination = await geocodeResponse.json()
       if (!geocodeResponse.ok) {
@@ -476,18 +474,18 @@ function App() {
         </div>
       </form>
 
+      {!manualMode && (
+        <button type="button" className="manual-toggle" onClick={() => setManualMode(true)}>
+          Enter an address instead
+        </button>
+      )}
+
       {manualMode && (
-        <form className="plan-form" onSubmit={submitManualAddress}>
-          <label htmlFor="manual-address">Manual destination address</label>
-          <div className="plan-form-row">
-            <input
-              id="manual-address"
-              value={manualAddress}
-              onChange={(event) => setManualAddress(event.target.value)}
-            />
-            <button type="submit" disabled={planStatus === 'loading'}>Plan address</button>
-          </div>
-        </form>
+        <AddressForm
+          onSubmit={submitManualAddress}
+          onChoose={planToPlace}
+          disabled={planStatus === 'loading'}
+        />
       )}
 
       {planStatus === 'error' && <p className="plan-error">{confirmationMessage}</p>}

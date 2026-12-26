@@ -38,7 +38,8 @@ Express CORS is enabled with the default permissive middleware behavior. It is
 not restricted to an assessed production origin list.
 
 `/api/plan` is rate-limited per IP to 20 requests per 10-minute window.
-Documented equivalent limits are not applied to all other APIs.
+`/api/maps/autocomplete` is limited to 100 per 10-minute window.
+Other APIs have no equivalent limit.
 
 ## PostgreSQL data
 
@@ -112,6 +113,9 @@ No usable API key should be committed or shared in issue/PR text.
   policy and the operator should verify current Google terms.
 - Coordinates and route queries can be sent to HeiGIT/ORS when the live maps
   adapter is selected.
+- With the live maps adapter, text typed in the address box is sent to HeiGIT through
+  this server while the user types, not only on submit. The browser location is not
+  sent with it.
 - Mock-map mode uses local fixtures and does not send those fixture requests to
   the live HeiGIT/ORS adapter.
 

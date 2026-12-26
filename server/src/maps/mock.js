@@ -21,12 +21,11 @@ function readFixture(name) {
 }
 
 function findAvalonFeature(text) {
-  const geocode = readFixture("avalon-mall-geocode.json");
   if (!/avalon mall/i.test(text)) {
     return null;
   }
 
-  return geocode.features?.find((feature) =>
+  return readFixture("avalon-mall-geocode.json").features?.find((feature) =>
     /avalon mall/i.test(feature.properties?.label ?? ""),
   ) ?? null;
 }
@@ -54,6 +53,14 @@ export const mockMapsAdapter = {
     }
 
     throw new MockMapsNotFoundError(text);
+  },
+
+  async autocompletePlaces(text) {
+    const isAvalonPrefix = "avalon mall".startsWith(text.trim().toLowerCase());
+    if (!isAvalonPrefix && !findAvalonFeature(text)) return { source: SIMULATED_SOURCE, places: [] };
+
+    const { source, ...place } = await mockMapsAdapter.geocodePlace("Avalon Mall");
+    return { source, places: [place] };
   },
 
   async searchNearbyPlaces({ latitude, longitude, category }) {

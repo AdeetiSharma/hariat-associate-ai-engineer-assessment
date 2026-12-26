@@ -174,6 +174,31 @@ offers the local mall as an option instead of planning to it silently. The serve
 trusts the coordinates sent with a chosen place; they are range-checked and only used
 for that caller's own route.
 
+## Address autocomplete
+
+### Context
+
+The address box needed a name that matched exactly, and it is the fallback when the AI
+is unavailable, so it has to work without the model.
+
+### Decision
+
+Add `GET /api/maps/autocomplete`, backed by the HeiGIT Pelias autocomplete endpoint,
+limited to Canada and focused on St. John's. Wait for 3 characters and a 300 ms pause,
+show up to 5 suggestions, and plan the route on click. Limit each IP to 100 requests per
+10 minutes.
+
+### Rationale
+
+A server endpoint keeps the API key private and lets the server control usage.
+Suggestions already include coordinates, so choosing one skips geocoding.
+
+### Trade-offs
+
+All place lookups share HeiGIT's quota of 3000 per day, so typing uses quota that
+planning also needs. The 100 km check is not applied, because the user picks the place
+by its full name.
+
 ## Model output and external information
 
 ### Context

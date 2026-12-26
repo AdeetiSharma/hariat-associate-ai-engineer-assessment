@@ -5,6 +5,7 @@ const ORS_API_ROOT = process.env.ORS_API_BASE_URL ?? "https://api.heigit.org";
 const DEFAULT_FOCUS_LAT = 47.5615;
 const DEFAULT_FOCUS_LON = -52.7126;
 const MAX_GEOCODE_CANDIDATES = 10;
+const MAX_SUGGESTIONS = 5;
 const MAX_NEARBY_PLACES = 5;
 const MAX_POI_RADIUS_METERS = 2000; // HeiGIT rejects a larger buffer.
 const POI_CATEGORY_IDS = { gas: 596, pharmacy: 208, coffee: 564 }; // fuel, pharmacy, cafe
@@ -76,35 +77,38 @@ function toPlace(feature, fallbackName) {
   };
 }
 
+function mapFocus() {
+  return [
+    configuredNumber("MAPS_FOCUS_LON", DEFAULT_FOCUS_LON),
+    configuredNumber("MAPS_FOCUS_LAT", DEFAULT_FOCUS_LAT),
+  ];
+}
+
+// Every place lookup is limited to Canada and ranked around the focus point.
+async function fetchPlaces(endpoint, text) {
+  const apiKey = requireApiKey();
+  const [longitude, latitude] = mapFocus();
+  const url = new URL(`${ORS_API_ROOT}/pelias/v1/${endpoint}`);
+  url.searchParams.set("text", text);
+  url.searchParams.set("size", String(MAX_GEOCODE_CANDIDATES));
+  url.searchParams.set("boundary.country", "CAN");
+  url.searchParams.set("focus.point.lat", String(latitude));
+  url.searchParams.set("focus.point.lon", String(longitude));
+
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
+  if (!response.ok) {
+    throw new Error(`ORS ${endpoint === "search" ? "geocoding" : endpoint} failed (${response.status})`);
+  }
+  return ((await response.json()).features ?? []).filter((feature) => feature.geometry?.coordinates);
+}
+
 export const orsMapsAdapter = {
   async geocodePlace(text) {
-    const apiKey = requireApiKey();
-    const url = new URL(`${ORS_API_ROOT}/pelias/v1/search`);
     const query = parseQuery(text);
     const geocodeText = query.name === "avalon mall" && query.elsewhere.length === 0
       ? "Avalon Mall, St. John's, Newfoundland and Labrador, Canada"
       : text;
-    url.searchParams.set("text", geocodeText);
-    url.searchParams.set("size", String(MAX_GEOCODE_CANDIDATES));
-    url.searchParams.set("boundary.country", "CAN");
-    const focus = [
-      configuredNumber("MAPS_FOCUS_LON", DEFAULT_FOCUS_LON),
-      configuredNumber("MAPS_FOCUS_LAT", DEFAULT_FOCUS_LAT),
-    ];
-    url.searchParams.set("focus.point.lat", String(focus[1]));
-    url.searchParams.set("focus.point.lon", String(focus[0]));
-
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-      },
-    });
-    if (!response.ok) {
-      throw new Error(`ORS geocoding failed (${response.status})`);
-    }
-
-    const data = await response.json();
-    const features = (data.features ?? []).filter((feature) => feature.geometry?.coordinates);
+    const features = await fetchPlaces("search", geocodeText);
     if (features.length === 0) {
       throw Object.assign(new Error("ORS geocoding returned no place"), { code: "NOT_FOUND" });
     }
@@ -112,7 +116,7 @@ export const orsMapsAdapter = {
     const source = "HeiGIT OpenRouteService";
     // The same name can exist in several cities, and the provider does not always
     // rank the local one first.
-    const distanceToFocus = (feature) => haversineMeters(focus, feature.geometry.coordinates);
+    const distanceToFocus = (feature) => haversineMeters(mapFocus(), feature.geometry.coordinates);
     const [exactMatch] = features
       .filter((feature) => isExactMatch(feature, query) && isInRequestedArea(feature, query))
       .sort((a, b) => distanceToFocus(a) - distanceToFocus(b));
@@ -130,6 +134,14 @@ export const orsMapsAdapter = {
 
     const choices = [areaMatches, nameMatches, features].find((matches) => matches.length > 0);
     return { source, candidates: withoutRepeatedNames(choices.map((feature) => toPlace(feature, text))) };
+  },
+
+  async autocompletePlaces(text) {
+    const features = await fetchPlaces("autocomplete", text);
+    return {
+      source: "HeiGIT OpenRouteService",
+      places: withoutRepeatedNames(features.map((feature) => toPlace(feature, text))).slice(0, MAX_SUGGESTIONS),
+    };
   },
 
   async searchNearbyPlaces({ latitude, longitude, category, radiusMeters = MAX_POI_RADIUS_METERS }) {
