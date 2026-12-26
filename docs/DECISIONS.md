@@ -61,7 +61,7 @@ on its own.
 
 ### Context
 
-The server needs a replaceable model adapter and a 10-second per-call timeout.
+The server needs a replaceable model adapter and a limit on each call's time.
 
 ### Decision
 
@@ -72,8 +72,8 @@ interface. The default configured model is `gemini-3.1-flash-lite`.
 
 The official SDK keeps Gemini-specific initialization behind the AI adapter
 and gives the rest of the server a simple `generate()` boundary. Provider
-configuration is environment-based, and the SDK call has a 10-second HTTP
-timeout. Direct REST calls would duplicate SDK/error-handling logic for the
+configuration is environment-based, and each attempt is limited to 3.5
+seconds, with one retry. Direct REST calls would duplicate SDK/error-handling logic for the
 current scope.
 
 The default configured model in `.env.example` and the code fallback is
@@ -120,11 +120,12 @@ output, and external place text remain untrusted data.
 ### Context
 
 Requests from the AI box sometimes failed with a message that looked like a timeout.
-Live traces showed that time was not the cause: the slowest plan took 6.6 seconds.
+Live traces showed that the server deadline was not the cause: no request reached it.
 The free tier allows 15 Gemini calls per minute and each plan used 2 to 5, so a few
 quick requests ran out of quota. Some calls were wasted on replies such as
 `tool_call: {...}`, which is not valid JSON. The UI showed one message for
-every failure.
+every failure. Separately, a few Gemini calls stalled for 5 to 10 seconds instead of
+about 1, and one plan finished only just inside the deadline.
 
 ### Decision
 
@@ -133,11 +134,13 @@ every failure.
   routed. This uses one planner call and one extraction call.
 - Ask the user when a place is not found, instead of retrying the same lookup.
 - Return quota errors as `503` with the wait time, and show the real reason in the UI.
+- Stop waiting for a stalled Gemini call after 3.5 seconds and retry it once.
 - Keep the 10-second server deadline and 12-second frontend wait.
 
 ### Rationale
 
-The skipped model call only rewrote facts the server already had. Longer deadlines
+A retry usually answers in about a second, so it recovers sooner than a longer
+deadline would. The skipped model call only rewrote facts the server already had. Longer deadlines
 would not help, because quota errors come back in about 2 seconds or less. In a live
 burst of nine requests five seconds apart, successes went from 2 to 8, and the ninth
 told the user how long to wait.
@@ -146,7 +149,7 @@ told the user how long to wait.
 
 With a known origin, the model no longer reviews the geocoding result, so wrong
 matches must be caught by the matching rules and the 100 km check. Quota can still
-run out after about 7 plans in a minute.
+run out after about 7 plans in a minute, and each retry uses one more call.
 
 ## Clickable clarification options
 

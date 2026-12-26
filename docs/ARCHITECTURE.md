@@ -80,7 +80,8 @@ they are started concurrently. Constraint extraction is not consumed by
 
 The default configured model is `gemini-3.1-flash-lite`
 (`GEMINI_MODEL=gemini-3.1-flash-lite` in `.env.example`). The model adapter
-uses the SDK's 10-second per-call HTTP timeout. The repository does not claim
+stops waiting for a call after 3.5 seconds and tries once more, with the SDK's
+10-second HTTP timeout behind that. The repository does not claim
 additional parameters unless explicitly set in code; this adapter only sets
 the model, contents, JSON response type, and HTTP timeout.
 
@@ -105,7 +106,8 @@ step, plus evidence from successful tool outputs.
 ## Timeout and retry policy
 
 - Server overall planning deadline: 10 seconds.
-- Gemini adapter per-call SDK timeout: 10 seconds.
+- Gemini adapter: 3.5 seconds per attempt, with one retry after a stalled call or a
+  5xx error. The SDK's HTTP timeout is 10 seconds.
 - Frontend wait: 12 seconds in the current `AbortController` implementation;
   the requested 10-second frontend target is not the implemented value.
 - Orchestrator: maximum 6 steps.
